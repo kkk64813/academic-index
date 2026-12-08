@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "学术资料索引 · 阅读通道",
+  "version": "1.1",
+  "description": "为学术资料索引门户提供条目读取通道。",
+  "permissions": ["scripting", "tabs"],
+  "host_permissions": [
+    "https://www.zhihu.com/*",
+    "https://zhuanlan.zhihu.com/*",
+    "https://*.zhihu.com/*",
+    "http://127.0.0.1:8899/*",
+    "http://localhost:8899/*",
+    "https://kkk64813.github.io/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1:8899/*", "http://localhost:8899/*", "https://kkk64813.github.io/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_end"
+    }
+  ]
+}

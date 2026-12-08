@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学术资料索引 · Academic Index</title>
+<style>
+  :root{
+    --paper:#fbfaf6; --paper-2:#f3f1ea; --ink:#1b1d1f; --muted:#5c6167;
+    --rule:#d8d4c9; --accent:#2a5470;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--paper);color:var(--ink)}
+  body{
+    font-family:"Iowan Old Style","Palatino Linotype",Georgia,"Times New Roman","Songti SC","Noto Serif SC",serif;
+    font-size:16px;line-height:1.8;letter-spacing:.01em;
+    padding:0 max(26px,calc((100vw - 780px)/2)) 96px;
+  }
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(42,84,112,.3)}
+  a:hover{border-bottom-color:var(--accent)}
+  /* ---------- 站头 ---------- */
+  header.site{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+    padding:26px 0 14px;border-bottom:2px solid var(--ink);margin-bottom:6px}
+  .mark{font-family:"Helvetica Neue","Segoe UI",Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:11px;letter-spacing:.22em;text-transform:uppercase;border:1px solid var(--ink);padding:2px 8px 1px}
+  .sitename{font-size:15px;letter-spacing:.08em}
+  .status{margin-left:auto;font-family:"Helvetica Neue","Segoe UI",Arial,sans-serif;
+    font-size:11.5px;letter-spacing:.1em;color:var(--muted)}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#9aa0a6;margin-right:6px;vertical-align:1px}
+  .dot.on{background:#2f7a4e}
+  /* ---------- 检索区 ---------- */
+  .searchbar{display:flex;gap:10px;margin:26px 0 8px}
+  .searchbar input{flex:1;font:inherit;font-size:15px;padding:11px 14px;background:#fff;
+    border:1px solid var(--rule);border-radius:2px;outline:none}
+  .searchbar input:focus{border-color:var(--accent)}
+  .searchbar button{font-family:"Helvetica Neue","Segoe UI",Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:13px;letter-spacing:.14em;padding:10px 22px;background:#fff;border:1px solid var(--ink);
+    color:var(--ink);cursor:pointer;border-radius:2px}
+  .searchbar button:hover{background:var(--ink);color:var(--paper)}
+  .hint{font-size:13px;color:var(--muted);margin:0 0 18px}
+  /* ---------- 结果列表 ---------- */
+  .section-title{font-family:"Helvetica Neue","Segoe UI",Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);
+    border-bottom:1px solid var(--rule);padding-bottom:8px;margin:34px 0 0}
+  ol.results{list-style:none;margin:0;padding:0;counter-reset:idx}
+  ol.results li{counter-increment:idx;padding:16px 0 14px;border-bottom:1px solid var(--rule);display:grid;
+    grid-template-columns:38px 1fr;gap:12px}
+  ol.results li::before{content:"[" counter(idx) "]";font-size:12px;color:var(--muted);
+    font-family:"Helvetica Neue",Arial,sans-serif;letter-spacing:.05em;padding-top:2px}
+  .r-title{font-size:17px;font-weight:600;line-height:1.5;margin:0 0 4px}
+  .r-title a{border-bottom:0}
+  .r-meta{font-size:12.5px;color:var(--muted);font-family:"Helvetica Neue",Arial,sans-serif;letter-spacing:.04em}
+  .r-excerpt{font-size:14.5px;color:#3c4146;margin:6px 0 0;max-height:3.4em;overflow:hidden}
+  /* ---------- 阅读视图 ---------- */
+  .crumbs{font-size:12.5px;color:var(--muted);letter-spacing:.08em;margin:26px 0 10px}
+  .crumbs a{border-bottom:0;color:var(--muted)}
+  article.record h1{font-size:27px;line-height:1.42;margin:6px 0 10px;font-weight:600}
+  .meta{font-size:12.5px;font-family:"Helvetica Neue",Arial,sans-serif;letter-spacing:.06em;
+    color:var(--muted);border-bottom:1px solid var(--rule);padding-bottom:14px;margin-bottom:22px}
+  .lead{font-size:15.5px;color:#3c4146;margin:0 0 26px;padding-left:14px;border-left:2px solid var(--rule)}
+  .answer{border-top:1px solid var(--rule);padding-top:18px;margin-top:26px}
+  .answer-head{font-family:"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+  .rt{font-size:16px}
+  .rt p{margin:0 0 1.05em;text-align:justify;text-justify:inter-ideograph}
+  .rt h2,.rt h3{font-size:17px;margin:1.3em 0 .6em}
+  .rt ul,.rt ol{margin:0 0 1.05em;padding-left:1.6em}
+  .rt blockquote{margin:1.1em 0;padding-left:1.1em;border-left:2px solid var(--rule);color:#3c4146}
+  .rt img{max-width:100%;height:auto;border:1px solid var(--rule)}
+  .rt pre{background:var(--paper-2);border:1px solid var(--rule);padding:13px 15px;overflow:auto;
+    font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;line-height:1.6}
+  .rt code{font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;background:var(--paper-2);padding:.1em .3em}
+  .rt table{border-collapse:collapse;width:100%;margin:1.2em 0;font-size:14px}
+  .rt th,.rt td{border-bottom:1px solid var(--rule);padding:7px 10px;text-align:left}
+  .rt figure{margin:1.2em 0}
+  .rt figcaption{font-size:12.5px;color:var(--muted)}
+  /* ---------- 提示 ---------- */
+  .notice{margin:30px 0;padding:18px 20px;border:1px solid var(--rule);background:#fff;border-left:3px solid var(--accent)}
+  .notice h3{margin:0 0 8px;font-size:15px;letter-spacing:.04em}
+  .notice p,.notice li{font-size:14px;color:#3c4146;margin:.4em 0}
+  .notice code{font-family:Consolas,monospace;background:var(--paper-2);padding:.1em .35em;font-size:12.5px}
+  .btn{display:inline-block;margin-top:10px;font-family:"Helvetica Neue",Arial,sans-serif;font-size:12.5px;
+    letter-spacing:.12em;padding:7px 16px;border:1px solid var(--ink);color:var(--ink);background:#fff;cursor:pointer}
+  .btn:hover{background:var(--ink);color:var(--paper);border-bottom-color:var(--ink)}
+  footer.site{margin-top:52px;padding-top:16px;border-top:1px solid var(--rule);
+    font-family:"Helvetica Neue",Arial,sans-serif;font-size:11.5px;letter-spacing:.1em;color:var(--muted)}
+  /* 窄屏防溢出 */
+  body,p,li,td,th,.notice,.rt{overflow-wrap:anywhere;word-break:break-word}
+  code,.notice code{word-break:break-all}
+  @media (max-width:640px){body{font-size:15.5px;padding-left:18px;padding-right:18px}
+    article.record h1{font-size:22px}.status{display:none}}
+</style>
+</head>
+<body>
+
+<header class="site">
+  <span class="mark">Academic Index</span>
+  <span class="sitename">学术资料索引 · 馆藏条目检索</span>
+  <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">通道检查中</span></span>
+</header>
+
+<main id="view"></main>
+
+<footer class="site">
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 本机门户 v1.4 &nbsp;|&nbsp; 本页仅在本机运行
+</footer>
+
+<script>
+/* ============================================================
+   学术资料索引 · 门户前端
+   数据由本机浏览器通道（随附扩展）携带登录态获取，本页只负责呈现。
+   ============================================================ */
+(function(){
+'use strict';
+
+var SITE = 'https://www.zhihu.com';
+var MAX_ANSWERS = 6;
+
+/* ---------- 浏览器通道 ---------- */
+var seq = 0, pending = {}, connected = false;
+
+function setStatus(on){
+  connected = on;
+  var dot = document.getElementById('dot');
+  var txt = document.getElementById('statusText');
+  if (on){ dot.classList.add('on'); txt.textContent = '阅读通道已连接'; }
+  else { dot.classList.remove('on'); txt.textContent = '阅读通道未连接'; }
+}
+
+window.addEventListener('message', function(ev){
+  var d = ev.data;
+  if (!d || d.__academicBridge !== true) return;
+  if (d.type === 'pong'){ setStatus(true); return; }
+  // 只接受通道回传的结果；本页自己发出的 fetch 请求会回环到本监听器，必须忽略
+  if (d.type !== 'result') return;
+  var p = pending[d.id];
+  if (p){ delete pending[d.id]; p(d); }
+});
+
+window.postMessage({ __academicBridge:true, type:'ping', id:'ping' }, '*');
+setTimeout(function(){ if (!connected) setStatus(false); }, 1400);
+
+function channel(url){
+  return new Promise(function(resolve){
+    var id = String(++seq);
+    pending[id] = resolve;
+    window.postMessage({ __academicBridge:true, type:'fetch', id:id, url:url }, '*');
+    setTimeout(function(){
+      if (pending[id]){ delete pending[id]; resolve({ ok:false, status:0, text:'', error:'timeout' }); }
+    }, 90000);
+  });
+}
+
+/* ---------- 工具 ---------- */
+function esc(s){ return String(s || '').replace(/[&<>"]/g, function(c){
+  return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+
+function clean(s){
+  return String(s || '')
+    .replace(/\s+/g, ' ')
+    .replace(/知乎专栏|知乎日报|知乎网|知乎/g, ' ')
+    .replace(/^[\s\-|·—:：]+|[\s\-|·—:：]+$/g, '')
+    .trim();
+}
+
+function abs(u){
+  if (!u) return '';
+  if (u.indexOf('//') === 0) return 'https:' + u;
+  if (u.charAt(0) === '/') return SITE + u;
+  return u;
+}
+
+function sanitize(html){
+  var tpl = document.createElement('template');
+  tpl.innerHTML = html || '';
+  tpl.content.querySelectorAll('script,style,iframe,noscript,link,meta,form,input,button').forEach(function(n){ n.remove(); });
+  var walk = tpl.content.querySelectorAll('*');
+  for (var i = 0; i < walk.length; i++){
+    var el = walk[i];
+    var attrs = Array.prototype.slice.call(el.attributes);
+    for (var j = 0; j < attrs.length; j++){
+      var n = attrs[j].name.toLowerCase();
+      if (n === 'class' || n === 'id' || n.indexOf('on') === 0 || n.indexOf('data-') === 0) el.removeAttribute(attrs[j].name);
+    }
+    if (el.tagName === 'A'){
+      el.setAttribute('href', abs(el.getAttribute('href') || ''));
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    }
+    if (el.tagName === 'IMG'){
+      var s = el.getAttribute('data-original') || el.getAttribute('data-actualsrc') || el.getAttribute('src') || '';
+      s = abs(s);
+      if (/^(https?:|data:)/.test(s)) el.setAttribute('src', s); else el.removeAttribute('src');
+      el.removeAttribute('data-original');
+      el.removeAttribute('data-actualsrc');
+      el.removeAttribute('srcset');
+    }
+  }
+  return (tpl.content.textContent && tpl.content.textContent.trim()) || tpl.content.querySelector('img')
+    ? tpl.innerHTML : '';
+}
+
+function stripStyles(doc){
+  doc.querySelectorAll('style,script,link,meta').forEach(function(n){ n.remove(); });
+  return doc;
+}
+
+/* ---------- 解析 ---------- */
+function parseSearch(html){
+  var doc = stripStyles(new DOMParser().parseFromString(html, 'text/html'));
+  var out = [], seen = {};
+
+  function push(title, href, meta, excerpt){
+    title = clean(title);
+    if (!title || title.length < 2) return;
+    if (!/\/question\/|\/p\/|\/answer\//.test(href)) return;
+    if (seen[href]) return;
+    seen[href] = 1;
+    var kind = /\/p\//.test(href) ? '专栏文献' : '问答条目';
+    out.push({ title: title, href: abs(href), meta: meta || kind, excerpt: (excerpt || '').replace(/\s+/g, ' ').slice(0, 160) });
+  }
+
+  var cards = doc.querySelectorAll('.SearchResult-Card, .Card.SearchResult-Card, .List-item');
+  Array.prototype.forEach.call(cards, function(card){
+    var h = card.querySelector('h2, .ContentItem-title');
+    var a = h ? h.querySelector('a') : card.querySelector('a[href*="/question/"], a[href*="/p/"]');
+    if (!h || !a) return;
+    var excerptEl = card.querySelector('.RichText, .SearchItem-meta, .ContentItem-meta');
+    push(h.textContent, a.getAttribute('href'), '', excerptEl ? excerptEl.textContent : '');
+  });
+
+  if (!out.length){
+    var anchors = doc.querySelectorAll('a[href*="/question/"], a[href*="/p/"]');
+    Array.prototype.forEach.call(anchors, function(a){
+      push(a.textContent, a.getAttribute('href'), '', '');
+    });
+  }
+  return out.slice(0, 24);
+}
+
+function parseQuestion(html){
+  var doc = stripStyles(new DOMParser().parseFromString(html, 'text/html'));
+  var title = (doc.querySelector('h1.QuestionHeader-title') || {}).textContent || doc.title;
+  var detailEl = doc.querySelector('.QuestionHeader-detail, .QuestionRichText');
+  var detail = detailEl ? detailEl.textContent : '';
+  var answers = [];
+
+  var items = doc.querySelectorAll('.AnswerItem, .List-item');
+  Array.prototype.forEach.call(items, function(item){
+    var rt = item.querySelector('.RichText');
+    if (!rt) return;
+    var authorEl = item.querySelector('.AuthorInfo-name a, .AuthorInfo-name, .UserLink-link');
+    var timeEl = item.querySelector('.ContentItem-time');
+    answers.push({
+      author: clean(authorEl ? authorEl.textContent : ''),
+      time: clean(timeEl ? timeEl.textContent : ''),
+      html: sanitize(rt.innerHTML)
+    });
+  });
+
+  if (!answers.length){
+    var rts = doc.querySelectorAll('.RichText');
+    Array.prototype.forEach.call(rts, function(rt){
+      answers.push({ author:'', time:'', html: sanitize(rt.innerHTML) });
+    });
+  }
+  return { title: clean(title), detail: clean(detail).slice(0, 600), answers: answers.slice(0, MAX_ANSWERS) };
+}
+
+function parseArticle(html){
+  var doc = stripStyles(new DOMParser().parseFromString(html, 'text/html'));
+  var title = (doc.querySelector('h1.Post-Title, .Post-Title') || {}).textContent || doc.title;
+  var body = doc.querySelector('.Post-RichText, .RichText');
+  var author = (doc.querySelector('.AuthorInfo-name, .Post-Author') || {}).textContent || '';
+  return {
+    title: clean(title),
+    detail: clean(author).slice(0, 200),
+    answers: body ? [{ author: clean(author), time:'', html: sanitize(body.innerHTML) }] : []
+  };
+}
+
+/* ---------- 视图 ---------- */
+var view = document.getElementById('view');
+
+function go(hash){ location.hash = hash; }
+
+function renderHome(msg){
+  view.innerHTML =
+    '<div class="searchbar">' +
+      '<input id="q" placeholder="输入检索词，或粘贴条目链接" autocomplete="off">' +
+      '<button id="go">检 索</button>' +
+    '</div>' +
+    '<p class="hint">馆藏覆盖问答条目与专栏文献；检索结果仅作阅览，遵循原站署名与版权。</p>' +
+    (msg ? '<div class="notice">' + msg + '</div>' : '');
+
+  var q = document.getElementById('q');
+  var btn = document.getElementById('go');
+  function submit(){
+    var v = q.value.trim();
+    if (!v) return;
+    var m = v.match(/zhihu\.com\/(question|p)\/(\d+)/);
+    if (m) { go(m[1] === 'p' ? '#/p/' + m[2] : '#/q/' + m[2]); return; }
+    go('#/search?q=' + encodeURIComponent(v));
+  }
+  btn.addEventListener('click', submit);
+  q.addEventListener('keydown', function(e){ if (e.key === 'Enter') submit(); });
+}
+
+function installHint(){
+  return '<div class="notice"><h3>尚未连接本机阅读通道</h3>' +
+    '<p>门户需要随附的浏览器通道来读取条目。请在本机 Chrome 中一次性加载：</p>' +
+    '<p>1. 打开 <code>chrome://extensions</code>，右上角开启「开发者模式」；<br>' +
+    '2. 点「加载已解压的扩展程序」，选择本目录下的 <code>extension</code> 文件夹；<br>' +
+    '3. 回到本页刷新即可。通道只在本机运行，不外传任何数据。</p>' +
+    '<p>通道加载后，本页自动继承你在此浏览器里的登录状态。</p>' +
+    '<button class="btn" onclick="location.reload()">重新检测</div></div>';
+}
+
+function renderSearch(q){
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 检索词 <b>' + esc(q) + '</b></div>' +
+    '<p class="hint">正在检索馆藏…</p>';
+  channel(SITE + '/search?type=content&q=' + encodeURIComponent(q)).then(function(r){
+    if (!r.ok){ renderSearchFail(q, r); return; }
+    var list = parseSearch(r.text);
+    if (!list.length){ renderSearchFail(q, r, '未在馆藏中检出相关条目。'); return; }
+
+    var body = '<div class="crumbs"><a href="#/">索引</a> › 检索词 <b>' + esc(q) + '</b></div>' +
+      '<p class="section-title">检出条目 · ' + list.length + ' 条</p><ol class="results">';
+    list.forEach(function(it){
+      body += '<li><div><p class="r-title"><a href="#/open?u=' + encodeURIComponent(it.href) + '">' +
+        esc(it.title) + '</a></p>' +
+        '<div class="r-meta">' + esc(it.meta || '馆藏条目') + '</div>' +
+        (it.excerpt ? '<p class="r-excerpt">' + esc(it.excerpt) + '</p>' : '') + '</div></li>';
+    });
+    body += '</ol>';
+    view.innerHTML = body;
+  });
+}
+
+function renderSearchFail(q, r, extra){
+  var msg = extra || '';
+  if (r.status === 403) msg = '该检索被站点人机校验拦截。请在本机 Chrome 打开一次原站完成校验后重试。';
+  else if (r.status === 0 || r.status === -1) msg = '阅读通道未响应，请确认扩展已加载后刷新本页。';
+  else if (!msg) msg = '检索未成功（状态 ' + (r.status || '—') + '）。';
+  if (r.error) msg += '［' + r.error + '］';
+  msg += '　回执：' + esc(JSON.stringify({ ok: r.ok, status: r.status, error: r.error || '', bg: r.bg || '', ms: r.ms || 0 }));
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 检索词 <b>' + esc(q) + '</b></div>' +
+    '<div class="notice"><h3>无法完成检索</h3><p>' + msg + '</p>' +
+    '<button class="btn" onclick="location.reload()">重新检索</button>' +
+    '<button class="btn" onclick="location.hash=\'#/diag\'">通道自检</button></div>';
+}
+
+function renderRecord(kind, id){
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 条目 ' + esc(id) + '</div><p class="hint">正在调阅…</p>';
+  var url = kind === 'p' ? ('https://zhuanlan.zhihu.com/p/' + id) : (SITE + '/question/' + id);
+  channel(url).then(function(r){
+    if (!r.ok){
+      var msg = r.status === 403
+        ? '该条目需通过站点人机校验。请在本机 Chrome 打开一次原站，完成校验后返回重试。'
+        : '未能调阅该条目（状态 ' + (r.status || '—') + '）。';
+      if (r.error) msg += '［' + r.error + '］';
+      view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 条目 ' + esc(id) + '</div>' +
+        '<div class="notice"><h3>调阅失败</h3><p>' + esc(msg) + '</p>' +
+        '<button class="btn" onclick="location.reload()">重试</button></div>';
+      return;
+    }
+    var data = kind === 'p' ? parseArticle(r.text) : parseQuestion(r.text);
+    renderReader(data, url);
+  });
+}
+
+function renderReader(data, url){
+  var html = '<div class="crumbs"><a href="#/">索引</a> › ' +
+    (url.indexOf('/p/') > -1 ? '专栏文献' : '问答条目') + '</div>' +
+    '<article class="record"><h1>' + esc(data.title || '未命名条目') + '</h1>' +
+    '<div class="meta">条目编号 ' + esc(url.split('/').pop()) + ' · 原站署名保留 · ' +
+      '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看原始记录</a></div>';
+  if (data.detail) html += '<p class="lead">' + esc(data.detail) + '</p>';
+
+  data.answers.forEach(function(a, i){
+    html += '<section class="answer"><div class="answer-head">' +
+      (data.answers.length > 1 ? ('答复 ' + (i + 1) + ' / ' + data.answers.length) : '正文') +
+      (a.author ? (' · ' + esc(a.author)) : '') + (a.time ? (' · ' + esc(a.time)) : '') + '</div>';
+    html += '<div class="rt">' + a.html + '</div></section>';
+  });
+
+  html += '</article>' +
+    '<div class="searchbar" style="margin-top:40px"><input id="q2" placeholder="继续检索馆藏" autocomplete="off">' +
+    '<button id="go2">检 索</button></div>';
+  view.innerHTML = html;
+
+  var q = document.getElementById('q2');
+  document.getElementById('go2').addEventListener('click', function(){
+    var v = q.value.trim(); if (v) go('#/search?q=' + encodeURIComponent(v));
+  });
+  q.addEventListener('keydown', function(e){ if (e.key === 'Enter') { var v = q.value.trim(); if (v) go('#/search?q=' + encodeURIComponent(v)); } });
+  document.title = (data.title || '条目') + ' · 学术资料索引';
+}
+
+function renderDiag(){
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 通道自检</div>' +
+    '<div class="notice"><h3>通道自检</h3><p>逐项检查本机门户与阅读通道之间的链路。</p>' +
+    '<pre id="dglog" style="margin:0;padding:10px 0 0;white-space:pre-wrap;font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#3a3a36"></pre></div>';
+  var log = [];
+  function put(s){
+    log.push(s);
+    var el = document.getElementById('dglog');
+    if (el) el.textContent = log.join('\n');
+  }
+  put('页面版本：v1.4');
+  put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
+  if (!connected) return;
+  var steps = [
+    ['直连·站点首页', 'https://www.zhihu.com/'],
+    ['直连·问答条目页', 'https://www.zhihu.com/question/21306070'],
+    ['标签渲染·检索页', 'https://www.zhihu.com/search?type=content&q=' + encodeURIComponent('纽约')]
+  ];
+  var i = 0;
+  (function next(){
+    if (i >= steps.length){ put('自检结束。'); return; }
+    var s = steps[i++];
+    put('› ' + s[0] + ' …');
+    var t0 = Date.now();
+    channel(s[1]).then(function(r){
+      put('  ' + (r.ok ? 'OK' : 'FAIL') + '  status=' + r.status +
+          '  len=' + ((r.text || '').length) +
+          '  bg=' + (r.bg || '-') +
+          '  ' + (Date.now() - t0) + 'ms' +
+          (/RichText/.test(r.text || '') ? '  RichText=yes' : '  RichText=no') +
+          (r.error ? '  err=' + r.error : ''));
+      next();
+    });
+  })();
+}
+
+/* ---------- 路由 ---------- */
+function route(){
+  var h = location.hash.replace(/^#/, '') || '/';
+  if (h === '/' || h === ''){ document.title = '学术资料索引 · Academic Index';
+    if (!connected) renderHome(installHint()); else renderHome('');
+    return;
+  }
+  if (h === '/diag'){ document.title = '通道自检 · 学术资料索引'; renderDiag(); return; }
+  var m;
+  if ((m = h.match(/^\/search\?q=(.*)$/))) { renderSearch(decodeURIComponent(m[1])); return; }
+  if ((m = h.match(/^\/q\/(\d+)$/))) { renderRecord('q', m[1]); return; }
+  if ((m = h.match(/^\/p\/(\d+)$/))) { renderRecord('p', m[1]); return; }
+  if ((m = h.match(/^\/open\?u=(.*)$/))){
+    var u = decodeURIComponent(m[1]);
+    var mm = u.match(/zhihu\.com\/question\/(\d+)/);
+    var pp = u.match(/zhihu\.com\/p\/(\d+)/);
+    if (mm) { go('#/q/' + mm[1]); return; }
+    if (pp) { go('#/p/' + pp[1]); return; }
+    go('#/');
+    return;
+  }
+  renderHome('');
+}
+
+window.addEventListener('hashchange', route);
+try { route(); } catch (e) { /* 单次渲染异常不影响后续操作 */ }
+})();
+</script>
+</body>
+</html>
