@@ -76,6 +76,12 @@
   .img-ph:hover{border-color:var(--accent);color:var(--accent)}
   .img-ph span{pointer-events:none}
   .rt img.lazy-img{max-width:100%;height:auto;border:1px solid var(--rule);cursor:zoom-in}
+  .comments{border-top:1px solid var(--rule);margin-top:30px;padding-top:6px}
+  .comment{padding:13px 0;border-bottom:1px dashed var(--rule)}
+  .comment:last-child{border-bottom:none}
+  .comment-head{font-family:"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:11.5px;letter-spacing:.12em;color:var(--muted);margin-bottom:7px}
+  .comment .rt{font-size:15px;color:#2b2f33}
   .rt pre{background:var(--paper-2);border:1px solid var(--rule);padding:13px 15px;overflow:auto;
     font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;line-height:1.6}
   .rt code{font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;background:var(--paper-2);padding:.1em .3em}
@@ -148,7 +154,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.5
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.6
 </footer>
 
 <script>
@@ -235,6 +241,7 @@ window.addEventListener('message', function(ev){
   var d = ev.data;
   if (!d || d.__academicBridge !== true) return;
   if (d.type === 'pong'){ setStatus(true); return; }
+  if (d.type === 'update'){ handleUpdate(d.url, d.text); return; }
   // 只接受通道回传的结果；本页自己发出的 fetch 请求会回环到本监听器，必须忽略
   if (d.type !== 'result') return;
   var p = pending[d.id];
@@ -473,7 +480,35 @@ function parseQuestion(html){
     var rts = doc.querySelectorAll('.RichText, .RichContent-inner');
     Array.prototype.forEach.call(rts, function(rt){ pushAnswer('', '', rt); });
   }
-  return { title: clean(title), detail: clean(detail).slice(0, 600), answers: answers.slice(0, MAX_ANSWERS) };
+
+  // 评论 / 留言（通用选择器兜底，后续按真实卡片结构微调）
+  var comments = [];
+  var cSeen = {};
+  function pickCommentAuthor(c){
+    var m = c.querySelector('.AuthorInfo meta[itemprop="name"]');
+    if (m && m.getAttribute('content')) return m.getAttribute('content');
+    var a = c.querySelector('.AuthorInfo-name a, .AuthorInfo-name, .Comment-author a, .Comment-author, .UserLink-link');
+    return a ? a.textContent : '';
+  }
+  function pushComment(author, time, rt){
+    if (!rt) return;
+    var text = (rt.textContent || '').replace(/\s+/g, ' ').trim();
+    var html = sanitize(rt.innerHTML);
+    if (!text) return;
+    var key = text.length + '|' + text.slice(0, 80);
+    if (cSeen[key]) return;
+    cSeen[key] = 1;
+    comments.push({ author: clean(author), time: clean(time), html: html });
+  }
+  var cItems = doc.querySelectorAll('.CommentItem, .Comment-item, .CommentList-item, .Comments-item');
+  Array.prototype.forEach.call(cItems, function(c){
+    var body = c.querySelector('.RichText, .Comment-content, .CommentItem-content, .Comments-content');
+    var timeEl = c.querySelector('.Comment-meta time, .ContentItem-time, time');
+    pushComment(pickCommentAuthor(c), timeEl ? timeEl.textContent : '', body);
+  });
+
+  return { title: clean(title), detail: clean(detail).slice(0, 600),
+    answers: answers.slice(0, MAX_ANSWERS), comments: comments.slice(0, 50) };
 }
 
 function parseArticle(html){
@@ -487,7 +522,8 @@ function parseArticle(html){
   return {
     title: clean(title),
     detail: clean(author).slice(0, 200),
-    answers: body ? [{ author: clean(author), time:'', html: bodyHtml }] : []
+    answers: body ? [{ author: clean(author), time:'', html: bodyHtml }] : [],
+    comments: []
   };
 }
 
@@ -700,6 +736,20 @@ function renderReader(data, url, el){
     html += '<div class="rt">' + body + '</div></section>';
   });
 
+  var comments = data.comments || [];
+  if (comments.length){
+    html += '<section class="comments"><p class="section-title">留言 · ' + comments.length + ' 条</p>';
+    comments.forEach(function(c){
+      var craw = String(c.html == null ? '' : c.html);
+      var cbody = imgMode === 'click' ? stripImgSrc(craw) : craw;
+      var cauthor = c.author || '', ctime = c.time || '';
+      html += '<div class="comment"><div class="comment-head">' +
+        (cauthor || '匿名读者') + (ctime ? (' · ' + esc(ctime)) : '') + '</div>' +
+        '<div class="rt">' + (cbody || '<p class="hint">（留言内容暂未捕获）</p>') + '</div></div>';
+    });
+    html += '</section>';
+  }
+
   html += '</article>' +
     '<div class="searchbar" style="margin-top:40px"><input id="q2" placeholder="继续检索馆藏" autocomplete="off">' +
     '<button id="go2">检 索</button>' +
@@ -738,6 +788,22 @@ function renderReader(data, url, el){
     imgBtn.textContent = '图片：' + IMG_LABEL[imgMode];
   });
   setTitle((data.title || '条目') + ' · 学术资料索引');
+}
+
+// 后台下发的实时更新：仅当门户正在查看同一条目时，用最新内容局部刷新该视图
+function handleUpdate(url, text){
+  if (!url || !text) return;
+  var mq = url.match(/\/question\/(\d+)/);
+  var mp = url.match(/\/p\/(\d+)/);
+  var kind = mq ? 'q' : (mp ? 'p' : null);
+  var id = mq ? mq[1] : (mp ? mp[1] : null);
+  if (!kind || !id) return;
+  var expectKey = 'record:' + kind + ':' + id;
+  if (currentKey !== expectKey) return;
+  var pane = panes[expectKey];
+  if (!pane) return;
+  var data = kind === 'p' ? parseArticle(text) : parseQuestion(text);
+  renderReader(data, url, pane);
 }
 
 function localOnlyNotice(){
@@ -862,7 +928,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.5');
+  put('页面版本：v2.6');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [

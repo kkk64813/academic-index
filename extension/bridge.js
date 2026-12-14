@@ -42,4 +42,16 @@
 
   // 轻提示：让门户页知道通道已注入
   window.postMessage({ __academicBridge: true, type: 'pong', id: 'boot' }, '*');
+
+  // 后台下发的实时更新（知乎页变化后的最新 HTML），转发给门户页面
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'academic-update') {
+      window.postMessage({
+        __academicBridge: true,
+        type: 'update',
+        url: msg.url || '',
+        text: msg.text || ''
+      }, '*');
+    }
+  });
 })();

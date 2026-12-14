@@ -175,8 +175,43 @@ async function handle(url) {
   return last || fail('no-path');
 }
 
+/* ---------- 实时更新推送：知乎页变化 → probe 来源标签 → 下发门户 ---------- */
+const updateTimers = {};
+
+async function broadcastUpdate(url, html) {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({}); } catch (e) { return; }
+  for (const t of tabs) {
+    if (t.id == null || !SENDER_OK.test(t.url || '')) continue;
+    try { await chrome.tabs.sendMessage(t.id, { type: 'academic-update', url, text: html || '' }); } catch (e) {}
+  }
+}
+
+function onDirty(msg, sender) {
+  const srcTabId = sender.tab && sender.tab.id;
+  const url = msg.url || '';
+  if (!URL_OK.test(url)) return;
+  if (updateTimers[url]) clearTimeout(updateTimers[url]);
+  updateTimers[url] = setTimeout(async () => {
+    delete updateTimers[url];
+    try {
+      let shot = null;
+      if (srcTabId != null && await tabAlive(srcTabId)) {
+        const out = await chrome.scripting.executeScript({ target: { tabId: srcTabId }, func: probeFunc });
+        shot = out && out[0] && out[0].result;
+      }
+      if (shot && shot.html) await broadcastUpdate(url, shot.html);
+    } catch (e) { /* 推送失败不影响主流程 */ }
+  }, 600);
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (!msg || msg.type !== 'zhihu-fetch') return;
+  if (!msg) return;
+
+  // 知乎页监听脚本上报“本页有更新”，后台 probe 后推给门户
+  if (msg.type === 'zhihu-dirty') { onDirty(msg, sender); return true; }
+
+  if (msg.type !== 'zhihu-fetch') return;
 
   const from = (sender && (sender.url || sender.origin)) || '';
   if (!SENDER_OK.test(from)) { sendResponse(fail('sender-not-allowed: ' + from)); return true; }
