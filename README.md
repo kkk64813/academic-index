@@ -24,9 +24,14 @@ GitHub Pages 直接打开仓库根目录的 `index.html` 即为门户首页。
 ## 页面结构
 
 ```
-index.html          门户（hash 路由：#/ 首页、#/search?q= 检索、#/q/<id> 阅读、#/diag 通道自检）
+index.html          门户（hash 路由：#/ 首页、#/feed 推荐条目、#/search?q= 检索、#/q/<id> 阅读、#/diag 通道自检）
 extension/          阅读通道：manifest.json / background.js / bridge.js
 ```
+
+## 推荐条目
+
+`#/feed` 读取站点首页的推荐内容，按条目编号排列；页面右上角「换一批」会重新调阅首页，
+条目以原站首屏返回为准。
 
 ## 通道自检
 
