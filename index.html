@@ -74,6 +74,28 @@
   .rt th,.rt td{border-bottom:1px solid var(--rule);padding:7px 10px;text-align:left}
   .rt figure{margin:1.2em 0}
   .rt figcaption{font-size:12.5px;color:var(--muted)}
+  /* ---------- 顶栏导航 ---------- */
+  .topnav{display:flex;gap:20px;margin:10px 0 0;font-family:"Helvetica Neue",Arial,"PingFang SC",sans-serif;
+    font-size:12.5px;letter-spacing:.14em}
+  .topnav a{color:var(--muted);border-bottom:0;padding-bottom:3px}
+  .topnav a.cur{color:var(--ink);border-bottom:1px solid var(--ink)}
+  .only-local{display:none}
+  /* ---------- 周报条目 ---------- */
+  .rep-block{margin-top:30px}
+  .rep-block h2{font-family:"Helvetica Neue",Arial,"PingFang SC",sans-serif;font-size:12px;
+    letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:0 0 6px;
+    border-bottom:1px solid var(--rule);padding-bottom:8px}
+  .rep-item{padding:15px 0 13px;border-bottom:1px solid var(--rule)}
+  .rep-item .r-title{font-size:16px;font-weight:600;margin:0 0 4px}
+  .rep-item .r-meta{font-size:12.5px;color:var(--muted);font-family:"Helvetica Neue",Arial,sans-serif;letter-spacing:.04em}
+  .rep-item .r-excerpt{font-size:14.5px;color:#3c4146;margin:6px 0 0;max-height:5.2em;overflow:hidden}
+  .tag{display:inline-block;font-family:"Helvetica Neue",Arial,sans-serif;font-size:11px;letter-spacing:.08em;
+    border:1px solid var(--rule);color:var(--muted);padding:1px 8px;margin-left:10px;vertical-align:middle}
+  .rep-grid{display:grid;grid-template-columns:120px 1fr;gap:4px 16px;font-size:14px;margin-top:6px}
+  .rep-grid dt{color:var(--muted);font-family:"Helvetica Neue",Arial,sans-serif;font-size:12.5px;letter-spacing:.05em}
+  .rep-grid dd{margin:0}
+  .notes-list{margin:8px 0 0;padding-left:1.3em}
+  .notes-list li{margin:.5em 0;font-size:14.5px;color:#3c4146}
   /* ---------- 提示 ---------- */
   .notice{margin:30px 0;padding:18px 20px;border:1px solid var(--rule);background:#fff;border-left:3px solid var(--accent)}
   .notice h3{margin:0 0 8px;font-size:15px;letter-spacing:.04em}
@@ -100,11 +122,15 @@
   <span class="sitename">学术资料索引 · 馆藏条目检索</span>
   <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">通道检查中</span></span>
 </header>
+<nav class="topnav" id="topnav">
+  <a href="#/" data-nav="search">资料检索</a>
+  <a href="#/reports" data-nav="reports" class="only-local">周度记录</a>
+</nav>
 
 <main id="view"></main>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 本机门户 v1.7 &nbsp;|&nbsp; 本页仅在本机运行
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v1.9
 </footer>
 
 <script>
@@ -117,6 +143,14 @@
 
 var SITE = 'https://www.zhihu.com';
 var MAX_ANSWERS = 6;
+var IS_LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+
+function fetchJSON(url){
+  return fetch(url, { cache: 'no-store' }).then(function(r){
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+}
 
 /* ---------- 浏览器通道 ---------- */
 var seq = 0, pending = {}, connected = false;
@@ -333,7 +367,7 @@ function renderHome(msg){
       '<button id="go">检 索</button>' +
     '</div>' +
     '<p class="hint">馆藏覆盖问答条目与专栏文献；检索结果仅作阅览，遵循原站署名与版权。' +
-    '<a id="toFeed" href="#/feed">浏览推荐条目 →</a></p>' +
+    '<a id="toFeed" href="#/feed">浏览近期条目 →</a></p>' +
     (msg ? '<div class="notice">' + msg + '</div>' : '');
 
   var q = document.getElementById('q');
@@ -384,21 +418,21 @@ function renderSearch(q){
 }
 
 function renderFeed(){
-  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 推荐条目</div><p class="hint">正在调阅推荐馆藏…</p>';
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 近期条目</div><p class="hint">正在调阅近期馆藏…</p>';
   loadFeed();
 }
 
 function loadFeed(){
-  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 推荐条目</div><p class="hint">正在调阅推荐馆藏…</p>';
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 近期条目</div><p class="hint">正在调阅近期馆藏…</p>';
   channel(SITE + '/').then(function(r){
     if (!r.ok){ renderFeedFail(r); return; }
     var list = parseFeed(r.text);
     if (!list.length){ renderFeedFail(r, '未在首页检出可阅览条目。'); return; }
 
-    var body = '<div class="crumbs"><a href="#/">索引</a> › 推荐条目</div>' +
+    var body = '<div class="crumbs"><a href="#/">索引</a> › 近期条目</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">' +
-      '<p class="section-title" style="margin-top:18px">推荐馆藏 · ' + list.length + ' 条</p>' +
-      '<button class="btn" id="refreshFeed" style="margin-top:18px">换一批</button></div><ol class="results">';
+      '<p class="section-title" style="margin-top:18px">近期馆藏 · ' + list.length + ' 条</p>' +
+      '<button class="btn" id="refreshFeed" style="margin-top:18px">刷新列表</button></div><ol class="results">';
     list.forEach(function(it){
       body += '<li><div><p class="r-title"><a href="#/open?u=' + encodeURIComponent(it.href) + '">' +
         esc(it.title) + '</a></p>' +
@@ -433,11 +467,11 @@ function renderFeedFail(r, extra){
   var msg = extra || '';
   if (r.status === 403) msg = '首页被站点人机校验拦截。请在本机 Chrome 打开一次原站完成校验后重试。';
   else if (r.status === 0 || r.status === -1) msg = '阅读通道未响应，请确认扩展已加载后刷新本页。';
-  else if (!msg) msg = '推荐条目调阅未成功（状态 ' + (r.status || '—') + '）。';
+  else if (!msg) msg = '近期条目调阅未成功（状态 ' + (r.status || '—') + '）。';
   if (r.error) msg += '［' + r.error + '］';
   msg += '　回执：' + esc(JSON.stringify({ ok: r.ok, status: r.status, error: r.error || '', bg: r.bg || '', ms: r.ms || 0, stats: r.stats || null }));
-  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 推荐条目</div>' +
-    '<div class="notice"><h3>无法调阅推荐条目</h3><p>' + msg + '</p>' +
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 近期条目</div>' +
+    '<div class="notice"><h3>无法调阅近期条目</h3><p>' + msg + '</p>' +
     '<pre class="diag">' + esc(diagDump(r.text, r.stats)) + '</pre>' +
     '<button class="btn" onclick="loadFeed()">重新调阅</button>' +
     '<button class="btn" onclick="location.hash=\'#/diag\'">通道自检</button></div>';
@@ -503,6 +537,112 @@ function renderReader(data, url){
   document.title = (data.title || '条目') + ' · 学术资料索引';
 }
 
+function localOnlyNotice(){
+  return '<div class="crumbs"><a href="#/">索引</a> › 周度记录</div>' +
+    '<div class="notice"><h3>本栏目仅在本机门户可用</h3>' +
+    '<p>周度记录读取的是本机工作簿，不随线上页面发布。请通过本机地址 <code>http://127.0.0.1:8899</code> 访问。</p></div>';
+}
+
+function reportFail(e){
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 周度记录</div>' +
+    '<div class="notice"><h3>未能调取记录</h3><p>' + esc(String(e && e.message || e)) +
+    '</p><button class="btn" onclick="location.hash=\'#/reports\'">返回列表</button></div>';
+}
+
+function renderReports(){
+  if (!IS_LOCAL){ view.innerHTML = localOnlyNotice(); return; }
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 周度记录</div><p class="hint">正在调取本机周度记录…</p>';
+  fetchJSON('/api/reports').then(function(list){
+    if (!list || !list.length){
+      view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 周度记录</div>' +
+        '<div class="notice"><h3>暂未发现记录文件</h3><p>请确认周报工作簿已放入本机周报文件夹。</p></div>';
+      return;
+    }
+    var body = '<div class="crumbs"><a href="#/">索引</a> › 周度记录</div>' +
+      '<p class="section-title" style="margin-top:18px">周度记录 · ' + list.length + ' 期</p><ol class="results">';
+    list.forEach(function(r){
+      var c = r.counts || {};
+      var meta = '本周 ' + (c.summary || 0) + ' 项 · 客户目标 ' + (c.q4 || 0) + ' 家 · 下周 ' + (c.next || 0) + ' 项';
+      body += '<li><div><p class="r-title"><a href="#/report/' + encodeURIComponent(r.file) + '">' +
+        esc(clean(r.title) || r.file) + '</a></p>' +
+        '<div class="r-meta">' + esc(r.date) + ' · ' + esc(meta) + '</div></div></li>';
+    });
+    body += '</ol>';
+    view.innerHTML = body;
+  }).catch(reportFail);
+}
+
+function grid(pairs){
+  var h = '<dl class="rep-grid">';
+  pairs.forEach(function(p){
+    if (!p[1]) return;
+    h += '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>';
+  });
+  return h + '</dl>';
+}
+
+function renderReportView(d){
+  var title = clean(d.title) || d.file;
+  var body = '<div class="crumbs"><a href="#/">索引</a> › <a href="#/reports">周度记录</a> › ' + esc(d.date || '') + '</div>' +
+    '<article class="record"><h1>' + esc(title) + '</h1>' +
+    '<div class="meta">记录日期 ' + esc(d.date || '') + ' · 本机工作簿 ' + esc(d.file || '') + '</div>';
+
+  if (d.summary && d.summary.length){
+    body += '<section class="rep-block"><h2>本周工作</h2>';
+    d.summary.forEach(function(it){
+      body += '<div class="rep-item"><p class="r-title">' + esc(it.task) +
+        (it.status ? '<span class="tag">' + esc(it.status) + '</span>' : '') + '</p>' +
+        (it.note ? '<p class="r-excerpt">' + esc(it.note) + '</p>' : '') + '</div>';
+    });
+    body += '</section>';
+  }
+
+  if (d.q4 && d.q4.length){
+    body += '<section class="rep-block"><h2>客户目标 · 季度</h2>';
+    d.q4.forEach(function(it){
+      body += '<div class="rep-item"><p class="r-title">' + esc(it.client) +
+        (it.owner ? '<span class="tag">' + esc(it.owner) + '</span>' : '') + '</p>' +
+        grid([['里程碑', it.milestone], ['情况', it.situation], ['进展', it.progress]]) + '</div>';
+    });
+    body += '</section>';
+  }
+
+  if (d.next && d.next.length){
+    body += '<section class="rep-block"><h2>下周安排</h2>';
+    d.next.forEach(function(it){
+      body += '<div class="rep-item"><p class="r-title">' + esc(it.item) + '</p>' +
+        grid([['目标', it.goal], ['说明', it.note], ['协助', it.assist], ['备注', it.remark]]) + '</div>';
+    });
+    body += '</section>';
+  }
+
+  if (d.meeting && d.meeting.length){
+    body += '<section class="rep-block"><h2>会议情报</h2>';
+    d.meeting.forEach(function(it){
+      body += '<div class="rep-item"><p class="r-title">' + esc(it.topic) + '</p>' +
+        (it.detail ? '<p class="r-excerpt">' + esc(it.detail) + '</p>' : '') + '</div>';
+    });
+    body += '</section>';
+  }
+
+  if (d.notes && d.notes.length){
+    body += '<section class="rep-block"><h2>其他事项</h2><ul class="notes-list">';
+    d.notes.forEach(function(n){ body += '<li>' + esc(n) + '</li>'; });
+    body += '</ul></section>';
+  }
+
+  body += '</article><div class="searchbar" style="margin-top:36px">' +
+    '<a class="btn" href="#/reports">← 返回记录列表</a></div>';
+  view.innerHTML = body;
+  document.title = title + ' · 周度记录';
+}
+
+function renderReport(file){
+  if (!IS_LOCAL){ view.innerHTML = localOnlyNotice(); return; }
+  view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › <a href="#/reports">周度记录</a></div><p class="hint">正在调取记录…</p>';
+  fetchJSON('/api/reports/' + encodeURIComponent(file)).then(renderReportView).catch(reportFail);
+}
+
 function renderDiag(){
   view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 通道自检</div>' +
     '<div class="notice"><h3>通道自检</h3><p>逐项检查本机门户与阅读通道之间的链路。</p>' +
@@ -513,7 +653,7 @@ function renderDiag(){
     var el = document.getElementById('dglog');
     if (el) el.textContent = log.join('\n');
   }
-  put('页面版本：v1.7');
+  put('页面版本：v1.9');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
@@ -540,18 +680,33 @@ function renderDiag(){
 }
 
 /* ---------- 路由 ---------- */
+function markNav(active){
+  var links = document.querySelectorAll('#topnav a');
+  Array.prototype.forEach.call(links, function(a){
+    a.classList.toggle('cur', a.getAttribute('data-nav') === active);
+  });
+}
+
 function route(){
   var h = location.hash.replace(/^#/, '') || '/';
+  if (!IS_LOCAL) {
+    document.querySelectorAll('.only-local').forEach(function(n){ n.style.display = 'none'; });
+  } else {
+    document.querySelectorAll('.only-local').forEach(function(n){ n.style.display = ''; });
+  }
   if (h === '/' || h === ''){ document.title = '学术资料索引 · Academic Index';
+    markNav('search');
     if (!connected) renderHome(installHint()); else renderHome('');
     return;
   }
-  if (h === '/diag'){ document.title = '通道自检 · 学术资料索引'; renderDiag(); return; }
-  if (h === '/feed'){ document.title = '推荐条目 · 学术资料索引'; renderFeed(); return; }
+  if (h === '/diag'){ document.title = '通道自检 · 学术资料索引'; markNav('search'); renderDiag(); return; }
+  if (h === '/feed'){ document.title = '近期条目 · 学术资料索引'; markNav('search'); renderFeed(); return; }
+  if (h === '/reports'){ document.title = '周度记录 · 学术资料索引'; markNav('reports'); renderReports(); return; }
   var m;
-  if ((m = h.match(/^\/search\?q=(.*)$/))) { renderSearch(decodeURIComponent(m[1])); return; }
-  if ((m = h.match(/^\/q\/(\d+)$/))) { renderRecord('q', m[1]); return; }
-  if ((m = h.match(/^\/p\/(\d+)$/))) { renderRecord('p', m[1]); return; }
+  if ((m = h.match(/^\/report\/(.*)$/))) { markNav('reports'); renderReport(decodeURIComponent(m[1])); return; }
+  if ((m = h.match(/^\/search\?q=(.*)$/))) { markNav('search'); renderSearch(decodeURIComponent(m[1])); return; }
+  if ((m = h.match(/^\/q\/(\d+)$/))) { markNav('search'); renderRecord('q', m[1]); return; }
+  if ((m = h.match(/^\/p\/(\d+)$/))) { markNav('search'); renderRecord('p', m[1]); return; }
   if ((m = h.match(/^\/open\?u=(.*)$/))){
     var u = decodeURIComponent(m[1]);
     var mm = u.match(/zhihu\.com\/question\/(\d+)/);
@@ -561,6 +716,7 @@ function route(){
     go('#/');
     return;
   }
+  markNav('search');
   renderHome('');
 }
 
