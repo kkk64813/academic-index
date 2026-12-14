@@ -8,11 +8,13 @@
    v5：就绪判定改为在页面内统计真实条目（答案锚点 / 干净专栏锚点），
        空壳 SSR 里带 ResourceType/bidId 的占位链接不再算就绪；拉长渲染等待。 */
 
-const BG = 'v6';
+const BG = 'v7';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
 const HAS_CONTENT = /\/question\/\d+|\/p\/\d+|SearchResult/i;
+// 一级直连拿到的 SSR 里是否已带答案正文：答案锚点 /answer/<aid>，或正文容器 RichContent-inner
+const BODY_READY = /\/question\/\d+\/answer\/\d+|RichContent-inner|Post-RichText/;
 // 检索页与首页推荐都由前端异步渲染，必须先在标签里渲染完再读 DOM
 const NEED_RENDER = /\/search(\?|$)|^https:\/\/www\.zhihu\.com\/?$/;
 
@@ -113,7 +115,7 @@ async function tabRender(url, foreground) {
       shot = out && out[0] && out[0].result;
       if (!shot) continue;
       const stats = statsOf(shot, i + 1, foreground);
-      if (!shot.challenge && shot.title && (shot.ans + shot.art) >= 2) {
+      if (!shot.challenge && shot.title && ((shot.ans + shot.art) >= 2 || shot.ans >= 1)) {
         return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0, stats };
       }
     }
@@ -136,7 +138,8 @@ async function handle(url) {
   let direct = null;
   if (!NEED_RENDER.test(url)) {
     try { direct = await directFetch(url); } catch (e) { direct = null; }
-    if (direct && direct.ok && !CHALLENGE.test(direct.text) && HAS_CONTENT.test(direct.text)) {
+    // 一级 SSR 已带正文容器/答案锚点才直接采用；否则降级标签渲染，避免空骨架正文
+    if (direct && direct.ok && !CHALLENGE.test(direct.text) && HAS_CONTENT.test(direct.text) && BODY_READY.test(direct.text)) {
       direct.ms = Date.now() - t0;
       return direct;
     }

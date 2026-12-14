@@ -148,7 +148,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.3
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.4
 </footer>
 
 <script>
@@ -388,25 +388,51 @@ function parseQuestion(html){
   var answers = [];
   var seen = {};
 
-  function pushAnswer(author, time, rt){
-    var text = (rt.textContent || '').replace(/\s+/g, ' ').trim();
-    var key = text.length + '|' + text.slice(0, 80);
-    if (!text || seen[key]) return;
-    seen[key] = 1;
-    answers.push({ author: clean(author), time: clean(time), html: sanitize(rt.innerHTML) });
+  function pickAuthor(item){
+    var m = item.querySelector('.AuthorInfo meta[itemprop="name"]');
+    if (m && m.getAttribute('content')) return m.getAttribute('content');
+    var a = item.querySelector('.AuthorInfo-name a, .AuthorInfo-name, .AuthorInfo .UserLink, .UserLink-link, .UserLink');
+    return a ? a.textContent : '';
+  }
+  function pickTime(item){
+    var t = item.querySelector('.ContentItem-time');
+    if (!t) return '';
+    var tip = t.querySelector('span[data-tooltip]');
+    return (tip && tip.getAttribute('data-tooltip')) || t.textContent;
+  }
+  function pickBody(item){
+    return item.querySelector('.RichContent-inner .RichText') ||
+      item.querySelector('.RichContent-inner') ||
+      item.querySelector('.RichText') ||
+      item.querySelector('.RichContent');
+  }
+  // 从正文容器内剥离作者栏、操作按钮、时间等非正文节点
+  function cleanBody(container){
+    var clone = container.cloneNode(true);
+    clone.querySelectorAll('.AuthorInfo, .AuthorInfo-content, .ContentItem-actions, .AnswerCard-actions, ' +
+      '.VoteButton, .CommentAction, .ContentItem-time, .QuestionHeader, .RewardSection').forEach(function(n){ n.remove(); });
+    return clone;
   }
 
-  var items = doc.querySelectorAll('.List-item, .AnswerItem');
-  Array.prototype.forEach.call(items, function(item){
-    var rt = item.querySelector('.RichText');
+  function pushAnswer(author, time, rt){
     if (!rt) return;
-    var authorEl = item.querySelector('.AuthorInfo-name a, .AuthorInfo-name, .UserLink-link');
-    var timeEl = item.querySelector('.ContentItem-time');
-    pushAnswer(authorEl ? authorEl.textContent : '', timeEl ? timeEl.textContent : '', rt);
+    var clone = cleanBody(rt);
+    var text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    var html = sanitize(clone.innerHTML);
+    if (!text && !/^<img/i.test(html.trim())) return;
+    var key = text.length + '|' + text.slice(0, 80);
+    if (seen[key]) return;
+    seen[key] = 1;
+    answers.push({ author: clean(author), time: clean(time), html: html });
+  }
+
+  var items = doc.querySelectorAll('.List-item, .AnswerItem, .AnswerCard, .AnswerCard-inner');
+  Array.prototype.forEach.call(items, function(item){
+    pushAnswer(pickAuthor(item), pickTime(item), pickBody(item));
   });
 
   if (!answers.length){
-    var rts = doc.querySelectorAll('.RichText');
+    var rts = doc.querySelectorAll('.RichText, .RichContent-inner');
     Array.prototype.forEach.call(rts, function(rt){ pushAnswer('', '', rt); });
   }
   return { title: clean(title), detail: clean(detail).slice(0, 600), answers: answers.slice(0, MAX_ANSWERS) };
@@ -416,11 +442,14 @@ function parseArticle(html){
   var doc = stripStyles(new DOMParser().parseFromString(html, 'text/html'));
   var title = (doc.querySelector('h1.Post-Title, .Post-Title') || {}).textContent || doc.title;
   var body = doc.querySelector('.Post-RichText, .RichText');
-  var author = (doc.querySelector('.AuthorInfo-name, .Post-Author') || {}).textContent || '';
+  var authorMeta = doc.querySelector('.AuthorInfo meta[itemprop="name"]');
+  var author = authorMeta && authorMeta.getAttribute('content') ||
+    (doc.querySelector('.AuthorInfo-name, .Post-Author, .AuthorInfo .UserLink') || {}).textContent || '';
+  var bodyHtml = body ? sanitize(body.innerHTML) : '';
   return {
     title: clean(title),
     detail: clean(author).slice(0, 200),
-    answers: body ? [{ author: clean(author), time:'', html: sanitize(body.innerHTML) }] : []
+    answers: body ? [{ author: clean(author), time:'', html: bodyHtml }] : []
   };
 }
 
@@ -620,10 +649,16 @@ function renderReader(data, url, el){
   if (data.detail) html += '<p class="lead">' + esc(data.detail) + '</p>';
 
   answers.forEach(function(a, i){
-    var body = imgMode === 'click' ? stripImgSrc(a.html) : a.html;
+    var raw = String(a.html == null ? '' : a.html);
+    var body = imgMode === 'click' ? stripImgSrc(raw) : raw;
+    if (!body || !String(body).trim()){
+      body = '<p class="hint">该条正文为动态加载，本机通道暂未捕获到正文，可稍后重试或查看原始记录。</p>';
+    }
+    var author = a.author || '';
+    var time = a.time || '';
     html += '<section class="answer"><div class="answer-head">' +
       (answers.length > 1 ? ('答复 ' + (i + 1) + ' / ' + answers.length) : '正文') +
-      (a.author ? (' · ' + esc(a.author)) : '') + (a.time ? (' · ' + esc(a.time)) : '') + '</div>';
+      (author ? (' · ' + esc(author)) : '') + (time ? (' · ' + esc(time)) : '') + '</div>';
     html += '<div class="rt">' + body + '</div></section>';
   });
 
@@ -788,7 +823,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.3');
+  put('页面版本：v2.4');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
