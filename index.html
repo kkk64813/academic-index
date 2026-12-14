@@ -69,6 +69,13 @@
   .rt img{max-width:100%;height:auto;border:1px solid var(--rule)}
   .record.noimg img{display:none}
   .record.noimg figure{margin:.6em 0}
+  .img-ph{display:flex;align-items:center;justify-content:center;width:100%;
+    padding:26px 14px;margin:10px 0;background:var(--paper-2);border:1px dashed var(--rule);
+    border-radius:2px;color:var(--muted);cursor:pointer;font-family:"Helvetica Neue",Arial,sans-serif;
+    font-size:12.5px;letter-spacing:.08em}
+  .img-ph:hover{border-color:var(--accent);color:var(--accent)}
+  .img-ph span{pointer-events:none}
+  .rt img.lazy-img{max-width:100%;height:auto;border:1px solid var(--rule);cursor:zoom-in}
   .rt pre{background:var(--paper-2);border:1px solid var(--rule);padding:13px 15px;overflow:auto;
     font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;line-height:1.6}
   .rt code{font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;background:var(--paper-2);padding:.1em .3em}
@@ -141,7 +148,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.2
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.3
 </footer>
 
 <script>
@@ -157,15 +164,51 @@ var MAX_ANSWERS = 6;
 var IS_LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 
 var IMG_KEY = 'academic-img-mode';
-var imgOn = (function(){ try { return localStorage.getItem(IMG_KEY) !== 'off'; } catch(e){ return true; } })();
-function setImgMode(on){
-  imgOn = on;
-  try { localStorage.setItem(IMG_KEY, on ? 'on' : 'off'); } catch(e){}
+// 图片模式：click=占位逐张点开（默认） / on=全部显示 / off=全部隐藏
+var imgMode = (function(){
+  try { var v = localStorage.getItem(IMG_KEY); return (v === 'on' || v === 'off' || v === 'click') ? v : 'click'; }
+  catch(e){ return 'click'; }
+})();
+var IMG_LABEL = { click: '逐张加载', on: '全部显示', off: '隐藏图片' };
+var IMG_NEXT = { click: 'on', on: 'off', off: 'click' };
+function setImgMode(m){ imgMode = m; try { localStorage.setItem(IMG_KEY, m); } catch(e){} }
+
+function phFor(real){
+  var b = document.createElement('button');
+  b.type = 'button'; b.className = 'img-ph';
+  b.setAttribute('data-src', real || '');
+  b.innerHTML = '<span>点击加载图片</span>';
+  return b;
 }
-function applyImgMode(el){
+function replaceImgWithPh(img){
+  var real = img.getAttribute('data-lazy-src') || img.getAttribute('src') || '';
+  var ph = phFor(real);
+  if (img.parentNode) img.parentNode.replaceChild(ph, img);
+}
+function stripImgSrc(htmlStr){
+  var t = document.createElement('template');
+  t.innerHTML = htmlStr || '';
+  t.content.querySelectorAll('img').forEach(function(i){ i.removeAttribute('src'); });
+  return t.content.innerHTML;
+}
+function applyImages(el){
   if (!el) return;
   var art = el.querySelector('article.record');
-  if (art) art.classList.toggle('noimg', !imgOn);
+  if (!art) return;
+  art.classList.toggle('noimg', imgMode === 'off');
+  if (imgMode === 'click'){
+    art.querySelectorAll('img').forEach(function(img){
+      if (img.getAttribute('data-lazy-src')) replaceImgWithPh(img);
+    });
+  } else {
+    art.querySelectorAll('.img-ph').forEach(function(ph){
+      var real = ph.getAttribute('data-src');
+      var img = document.createElement('img');
+      img.setAttribute('src', real);
+      img.setAttribute('data-lazy-src', real);
+      ph.parentNode.replaceChild(img, ph);
+    });
+  }
 }
 
 function fetchJSON(url){
@@ -254,7 +297,7 @@ function sanitize(html){
     if (el.tagName === 'IMG'){
       var s = el.getAttribute('data-original') || el.getAttribute('data-actualsrc') || el.getAttribute('src') || '';
       s = abs(s);
-      if (/^(https?:|data:)/.test(s)) el.setAttribute('src', s); else el.removeAttribute('src');
+      if (/^(https?:|data:)/.test(s)){ el.setAttribute('src', s); el.setAttribute('data-lazy-src', s); } else el.removeAttribute('src');
       el.removeAttribute('data-original');
       el.removeAttribute('data-actualsrc');
       el.removeAttribute('srcset');
@@ -571,23 +614,43 @@ function renderReader(data, url, el){
 
   var html = '<div class="crumbs"><a href="#/">索引</a> › ' +
     (url.indexOf('/p/') > -1 ? '专栏文献' : '问答条目') + '</div>' +
-    '<article class="record' + (imgOn ? '' : ' noimg') + '"><h1>' + esc(data.title || '未命名条目') + '</h1>' +
+    '<article class="record"><h1>' + esc(data.title || '未命名条目') + '</h1>' +
     '<div class="meta">条目编号 ' + esc(url.split('/').pop()) + ' · 原站署名保留 · ' +
       '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看原始记录</a></div>';
   if (data.detail) html += '<p class="lead">' + esc(data.detail) + '</p>';
 
   answers.forEach(function(a, i){
+    var body = imgMode === 'click' ? stripImgSrc(a.html) : a.html;
     html += '<section class="answer"><div class="answer-head">' +
       (answers.length > 1 ? ('答复 ' + (i + 1) + ' / ' + answers.length) : '正文') +
       (a.author ? (' · ' + esc(a.author)) : '') + (a.time ? (' · ' + esc(a.time)) : '') + '</div>';
-    html += '<div class="rt">' + a.html + '</div></section>';
+    html += '<div class="rt">' + body + '</div></section>';
   });
 
   html += '</article>' +
     '<div class="searchbar" style="margin-top:40px"><input id="q2" placeholder="继续检索馆藏" autocomplete="off">' +
     '<button id="go2">检 索</button>' +
-    '<button class="btn" id="imgToggle" type="button" style="margin-top:0">' + (imgOn ? '无图模式' : '有图模式') + '</button></div>';
+    '<button class="btn" id="imgToggle" type="button" style="margin-top:0">图片：' + IMG_LABEL[imgMode] + '</button></div>';
   el.innerHTML = html;
+
+  var art = el.querySelector('article.record');
+  applyImages(el);
+
+  // 单图点击委托：占位 -> 加载；已加载 -> 取消回占位
+  art.addEventListener('click', function(e){
+    var ph = e.target.closest('.img-ph');
+    if (ph){
+      var real = ph.getAttribute('data-src');
+      var img = document.createElement('img');
+      img.className = 'lazy-img';
+      img.setAttribute('src', real);
+      img.setAttribute('data-lazy-src', real);
+      ph.parentNode.replaceChild(img, ph);
+      return;
+    }
+    var img = e.target.closest('img.lazy-img');
+    if (img) replaceImgWithPh(img);
+  });
 
   var q = el.querySelector('#q2');
   el.querySelector('#go2').addEventListener('click', function(){
@@ -596,9 +659,9 @@ function renderReader(data, url, el){
   q.addEventListener('keydown', function(e){ if (e.key === 'Enter') { var v = q.value.trim(); if (v) go('#/search?q=' + encodeURIComponent(v)); } });
   var imgBtn = el.querySelector('#imgToggle');
   imgBtn.addEventListener('click', function(){
-    setImgMode(!imgOn);
-    applyImgMode(el);
-    imgBtn.textContent = imgOn ? '无图模式' : '有图模式';
+    setImgMode(IMG_NEXT[imgMode]);
+    applyImages(el);
+    imgBtn.textContent = '图片：' + IMG_LABEL[imgMode];
   });
   setTitle((data.title || '条目') + ' · 学术资料索引');
 }
@@ -725,7 +788,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.2');
+  put('页面版本：v2.3');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
