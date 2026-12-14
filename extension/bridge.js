@@ -30,7 +30,8 @@
             text: (res && res.text) || '',
             error: lastErr || (res && res.error) || (res ? '' : 'no-response'),
             bg: (res && res.bg) || '',
-            ms: (res && typeof res.ms === 'number') ? res.ms : 0
+            ms: (res && typeof res.ms === 'number') ? res.ms : 0,
+            stats: (res && res.stats) || null
           }, '*');
         });
       } catch (e) {

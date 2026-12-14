@@ -165,8 +165,13 @@ function clean(s){
     .trim();
 }
 
+function stripTrack(u){
+  return String(u||'').replace(/([?&])(ResourceType|bidId|planId|utm_[^=&]*)=[^&]*/g,'').replace(/[?&]$/,'');
+}
+
 function abs(u){
   if (!u) return '';
+  u = stripTrack(u);
   if (u.indexOf('//') === 0) return 'https:' + u;
   if (u.charAt(0) === '/') return SITE + u;
   return u;
@@ -406,18 +411,20 @@ function loadFeed(){
   });
 }
 
-function diagDump(html){
+function diagDump(html, stats){
   if (!html) return '无返回内容';
   var doc = new DOMParser().parseFromString(html, 'text/html');
   var qa = Array.prototype.slice.call(doc.querySelectorAll('a[href*="/question/"]'));
   var pa = Array.prototype.slice.call(doc.querySelectorAll('a[href*="/p/"]'));
   var real = qa.filter(function(a){ return /\/question\/\d+\/answer\/\d+/.test(a.getAttribute('href') || ''); });
-  function sample(a){ return (a.getAttribute('href') || '') + ' | ' + clean(a.textContent).slice(0, 40); }
+  var cleanPa = pa.filter(function(a){ return !/[?&](ResourceType|bidId|planId)=/.test(a.getAttribute('href') || ''); });
+  function sample(a){ return stripTrack(a.getAttribute('href') || '') + ' | ' + clean(a.textContent).slice(0, 40); }
   var classes = ['.TopstoryItem', '.ContentItem', '.Card', '.List-item', '.SearchResult-Card'];
   var counts = classes.map(function(c){ return c + '=' + doc.querySelectorAll(c).length; }).join('  ');
   var lines = ['len=' + html.length, counts,
-    'question链接=' + qa.length + ' 其中答案条目=' + real.length + ' 专栏链接=' + pa.length];
-  var s = real.concat(pa).slice(0, 6).map(sample);
+    'question链接=' + qa.length + ' 其中答案条目=' + real.length + ' 干净专栏=' + cleanPa.length + ' 占位专栏=' + (pa.length - cleanPa.length)];
+  if (stats) lines.push('后台统计：' + JSON.stringify(stats));
+  var s = real.concat(cleanPa).slice(0, 6).map(sample);
   lines.push(s.length ? ('样本：' + s.join('；')) : '样本：无编号条目链接');
   return lines.join('\n');
 }
@@ -428,10 +435,10 @@ function renderFeedFail(r, extra){
   else if (r.status === 0 || r.status === -1) msg = '阅读通道未响应，请确认扩展已加载后刷新本页。';
   else if (!msg) msg = '推荐条目调阅未成功（状态 ' + (r.status || '—') + '）。';
   if (r.error) msg += '［' + r.error + '］';
-  msg += '　回执：' + esc(JSON.stringify({ ok: r.ok, status: r.status, error: r.error || '', bg: r.bg || '', ms: r.ms || 0 }));
+  msg += '　回执：' + esc(JSON.stringify({ ok: r.ok, status: r.status, error: r.error || '', bg: r.bg || '', ms: r.ms || 0, stats: r.stats || null }));
   view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 推荐条目</div>' +
     '<div class="notice"><h3>无法调阅推荐条目</h3><p>' + msg + '</p>' +
-    '<pre class="diag">' + esc(diagDump(r.text)) + '</pre>' +
+    '<pre class="diag">' + esc(diagDump(r.text, r.stats)) + '</pre>' +
     '<button class="btn" onclick="loadFeed()">重新调阅</button>' +
     '<button class="btn" onclick="location.hash=\'#/diag\'">通道自检</button></div>';
 }

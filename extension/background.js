@@ -1,25 +1,25 @@
-/* 学术资料索引 · 后台取数通道（MV3 service worker）bg=v2
-   原则：任何情况下都必须给门户一个明确回复，并带上失败原因与版本号。
+/* 学术资料索引 · 后台取数通道（MV3 service worker）bg=v5
+   原则：任何情况下都必须给门户一个明确回复，并带上失败原因、版本号与等待统计。
    取数顺序：
      一级 直接请求（问答/专栏页通常够用）
      二级 后台标签渲染后读取 DOM（检索页异步渲染、或一级被风控拦下时）
      兜底 二级失败则把一级已取到的内容交回，至少可读
-   只响应本机门户 127.0.0.1:8899 / localhost:8899。 */
+   只响应本机门户 127.0.0.1:8899 / localhost:8899 / 已部署 Pages。
+   v5：就绪判定改为在页面内统计真实条目（答案锚点 / 干净专栏锚点），
+       空壳 SSR 里带 ResourceType/bidId 的占位链接不再算就绪；拉长渲染等待。 */
 
-const BG = 'v4';
+const BG = 'v5';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
 const HAS_CONTENT = /\/question\/\d+|\/p\/\d+|SearchResult/i;
-// 渲染态就绪判定：必须出现真实条目链接或卡片容器，而不是空壳里的数字 ID
-const RENDER_READY = /\/question\/\d+\/answer\/\d+|\/p\/\d+|SearchResult-Card|ContentItem-title|TopstoryItem/;
 // 检索页与首页推荐都由前端异步渲染，必须先在标签里渲染完再读 DOM
 const NEED_RENDER = /\/search(\?|$)|^https:\/\/www\.zhihu\.com\/?$/;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function fail(error, status) {
-  return { ok: false, status: status || 0, text: '', error: String(error), bg: BG };
+function fail(error, status, text, stats) {
+  return { ok: false, status: status || 0, text: text || '', error: String(error), bg: BG, stats: stats || null };
 }
 
 async function directFetch(url) {
@@ -31,24 +31,35 @@ async function directFetch(url) {
   return { ok: res.ok, status: res.status, text: await res.text(), bg: BG };
 }
 
-function waitComplete(tabId, ms) {
-  return new Promise((resolve) => {
-    let finished = false;
-    const done = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      try { chrome.tabs.onUpdated.removeListener(onUpdated); } catch (e) {}
-      resolve();
-    };
-    const onUpdated = (id, info) => { if (id === tabId && info && info.status === 'complete') done(); };
-    const timer = setTimeout(done, ms || 18000);
-    try { chrome.tabs.onUpdated.addListener(onUpdated); } catch (e) { done(); }
-  });
-}
-
 async function tabAlive(tabId) {
   try { const t = await chrome.tabs.get(tabId); return !!t; } catch (e) { return false; }
+}
+
+// 在被渲染页面内统计真实条目：答案锚点 /question/<qid>/answer/<aid>，
+// 干净专栏锚点 /p/<pid>（不带 ResourceType/bidId/planId 等占位参数）。
+function probeFunc() {
+  const links = Array.from(document.querySelectorAll('a[href]'));
+  let ans = 0, art = 0;
+  const ansSample = [], artSample = [];
+  links.forEach((a) => {
+    const h = a.getAttribute('href') || '';
+    if (/\/question\/\d+\/answer\/\d+/.test(h)) {
+      ans++;
+      if (ansSample.length < 3) ansSample.push(h);
+    } else if (/\/p\/\d+/.test(h) && !/[?&](ResourceType|bidId|planId)=/.test(h)) {
+      art++;
+      if (artSample.length < 3) artSample.push(h);
+    }
+  });
+  return {
+    html: document.documentElement.outerHTML,
+    title: document.title,
+    ready: document.readyState,
+    challenge: /zh-zse-ck/i.test(document.documentElement.outerHTML),
+    ans, art,
+    cards: document.querySelectorAll('.TopstoryItem, .ContentItem, .Card, .List-item').length,
+    samples: ansSample.concat(artSample)
+  };
 }
 
 async function tabRender(url) {
@@ -56,41 +67,40 @@ async function tabRender(url) {
   let tabId = null;
   try {
     let winId;
-    try { const w = await chrome.windows.getLastFocused(); winId = w && w.id; } catch (e) {}
+    try { const w = await chrome.windows.getLastFocus(); winId = w && w.id; } catch (e) {}
 
     const tab = await chrome.tabs.create(winId ? { url, active: false, windowId: winId } : { url, active: false });
     tabId = tab && tab.id;
     if (!tabId) return fail('tab-create-failed');
 
-    // 轮询：不看 loading 状态，直接每 1.4 秒读一次 DOM，读到内容就收工（最多约 26 秒）
+    // 轮询：首等 2000ms 等首屏 hydration，之后每 1600ms 读一次 DOM；
+    // 真实条目（答案 + 干净专栏）≥2 才收工，最多约 43 秒。
     let shot = null;
-    for (let i = 0; i < 18; i++) {
-      await sleep(i === 0 ? 1200 : 1400);
+    const MAX_ROUNDS = 26;
+    for (let i = 0; i < MAX_ROUNDS; i++) {
+      await sleep(i === 0 ? 2000 : 1600);
       if (!(await tabAlive(tabId))) return fail('tab-lost');
       let out;
       try {
-        out = await chrome.scripting.executeScript({
-          target: { tabId },
-          func: () => ({
-            html: document.documentElement.outerHTML,
-            title: document.title,
-            ready: document.readyState,
-            challenge: /zh-zse-ck/i.test(document.documentElement.outerHTML)
-          })
-        });
+        out = await chrome.scripting.executeScript({ target: { tabId }, func: probeFunc });
       } catch (e) {
         if (/No tab|closed|不存在/i.test(String(e && e.message))) return fail('tab-lost');
         throw e;
       }
       shot = out && out[0] && out[0].result;
-      if (shot && !shot.challenge && shot.title && RENDER_READY.test(shot.html)) {
-        return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0 };
+      if (!shot) continue;
+      const stats = { ans: shot.ans, art: shot.art, cards: shot.cards, round: i + 1, samples: shot.samples };
+      if (!shot.challenge && shot.title && (shot.ans + shot.art) >= 2) {
+        return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0, stats };
       }
     }
+
     const tag = shot ? '[' + (shot.title || '') + '|' + (shot.ready || '') + ']' : '';
-    if (!shot || !shot.html) return fail('render-empty' + tag);
-    if (shot.challenge) return fail('render-challenge' + tag, 403);
-    return fail('render-no-content' + tag, 403);
+    const stats = shot ? { ans: shot.ans, art: shot.art, cards: shot.cards, round: MAX_ROUNDS, samples: shot.samples } : null;
+    if (!shot || !shot.html) return fail('render-empty' + tag, 0, '', stats);
+    if (shot.challenge) return fail('render-challenge' + tag, 403, shot.html, stats);
+    // 未检出真实条目：把最后一版 HTML 一并交回，门户诊断面板可看到空壳证据
+    return fail('render-no-content' + tag, 200, shot.html, stats);
   } catch (e) {
     return fail('render:' + (e && e.message ? e.message : e));
   } finally {
