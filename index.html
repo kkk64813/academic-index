@@ -154,7 +154,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.8
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.9
 </footer>
 
 <script>
@@ -192,10 +192,10 @@ function replaceImgWithPh(img){
   if (img.parentNode) img.parentNode.replaceChild(ph, img);
 }
 function stripImgSrc(htmlStr){
-  var t = document.createElement('template');
-  t.innerHTML = htmlStr || '';
-  t.content.querySelectorAll('img').forEach(function(i){ i.removeAttribute('src'); });
-  return t.content.innerHTML;
+  var d = document.createElement('div');
+  d.innerHTML = htmlStr || '';
+  d.querySelectorAll('img').forEach(function(i){ i.removeAttribute('src'); });
+  return d.innerHTML;
 }
 function applyImages(el){
   if (!el) return;
@@ -964,7 +964,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.8');
+  put('页面版本：v2.9');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
