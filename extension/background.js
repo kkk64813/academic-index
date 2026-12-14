@@ -8,7 +8,7 @@
    v5：就绪判定改为在页面内统计真实条目（答案锚点 / 干净专栏锚点），
        空壳 SSR 里带 ResourceType/bidId 的占位链接不再算就绪；拉长渲染等待。 */
 
-const BG = 'v8';
+const BG = 'v9';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
@@ -74,6 +74,10 @@ function probeFunc() {
   });
   const cards = Array.from(document.querySelectorAll('.TopstoryItem, .ContentItem, .Card, .List-item'));
   const cardTexts = cards.slice(0, 6).map((c) => (c.innerText || '').replace(/\s+/g, ' ').slice(0, 60));
+  // 正文容器内的实际文本量：用于区分“空骨架”和“正文已 hydration”
+  const bodies = document.querySelectorAll('.RichContent-inner .RichText, .RichContent-inner, .RichText, .Post-RichText');
+  let bodyTextLen = 0;
+  bodies.forEach((b) => { bodyTextLen += (b.innerText || '').length; });
   const scripts = Array.from(document.querySelectorAll('script'));
   const init = scripts.find((s) => /js-initialData|__INITIAL_STATE__|initialState|initial-data/i.test((s.id || '') + (s.textContent || '').slice(0, 60)));
   const bodyText = (document.body.innerText || '').replace(/\s+/g, ' ');
@@ -88,6 +92,7 @@ function probeFunc() {
     qAll, cardTexts,
     initLen: init ? (init.textContent || '').length : 0,
     bodyTextLen: bodyText.length,
+    bodyInnerLen: bodyTextLen,
     bodyHead: bodyText.slice(0, 160),
     login: /扫码登录|立即登录|登录知乎|欢迎登录|手机号登录/.test(bodyText)
   };
@@ -98,7 +103,7 @@ function statsOf(shot, round, foreground) {
   return {
     ans: shot.ans, art: shot.art, cards: shot.cards, round,
     foreground: !!foreground,
-    initLen: shot.initLen, bodyTextLen: shot.bodyTextLen, login: shot.login,
+    initLen: shot.initLen, bodyTextLen: shot.bodyTextLen, bodyInnerLen: shot.bodyInnerLen, login: shot.login,
     samples: shot.samples, qAll: shot.qAll, cardTexts: shot.cardTexts, bodyHead: shot.bodyHead
   };
 }
@@ -110,12 +115,12 @@ async function tabRender(url, foreground) {
     tabId = await acquireTab(url, foreground);
     if (!tabId) return fail('tab-create-failed');
 
-    // 轮询：首等 2000ms 等首屏 hydration，之后每 1600ms 读一次 DOM；
-    // 真实条目（答案 + 干净专栏）≥2 才收工，最多约 43 秒。
+    // 轮询：首等 2500ms 等首屏 hydration，之后每 1500ms 读一次 DOM；
+    // 锚点齐全且正文文本量达标才收工，后台最多约 32 秒、前台约 38 秒。
     let shot = null;
-    const MAX_ROUNDS = foreground ? 20 : 16;
+    const MAX_ROUNDS = foreground ? 24 : 20;
     for (let i = 0; i < MAX_ROUNDS; i++) {
-      await sleep(i === 0 ? 2000 : 1600);
+      await sleep(i === 0 ? 2500 : 1500);
       if (!(await tabAlive(tabId))) { reuseTabId = null; return fail('tab-lost'); }
       let out;
       try {
@@ -127,7 +132,9 @@ async function tabRender(url, foreground) {
       shot = out && out[0] && out[0].result;
       if (!shot) continue;
       const stats = statsOf(shot, i + 1, foreground);
-      if (!shot.challenge && shot.title && ((shot.ans + shot.art) >= 2 || shot.ans >= 1)) {
+      const hasEntry = (shot.ans + shot.art) >= 2 || shot.ans >= 1;
+      const hasBody = (shot.bodyInnerLen || 0) >= 30;
+      if (!shot.challenge && shot.title && hasEntry && hasBody) {
         return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0, stats };
       }
     }
@@ -147,13 +154,9 @@ async function tabRender(url, foreground) {
 async function handle(url) {
   const t0 = Date.now();
   let direct = null;
+  // 一级直连结果先存着，仅在标签渲染全部失败时兜底；不直接采用，避免 SSR 空骨架正文。
   if (!NEED_RENDER.test(url)) {
     try { direct = await directFetch(url); } catch (e) { direct = null; }
-    // 一级 SSR 已带正文容器/答案锚点才直接采用；否则降级标签渲染，避免空骨架正文
-    if (direct && direct.ok && !CHALLENGE.test(direct.text) && HAS_CONTENT.test(direct.text) && BODY_READY.test(direct.text)) {
-      direct.ms = Date.now() - t0;
-      return direct;
-    }
   }
 
   let last = null;

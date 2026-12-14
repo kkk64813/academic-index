@@ -154,7 +154,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.6
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.7
 </footer>
 
 <script>
@@ -464,7 +464,7 @@ function parseQuestion(html){
     var clone = cleanBody(rt);
     var text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
     var html = sanitize(clone.innerHTML);
-    if (!text && !/^<img/i.test(html.trim())) return;
+    if (text.length < 3 && !/^<img/i.test(html.trim())) return;
     var key = text.length + '|' + text.slice(0, 80);
     if (seen[key]) return;
     seen[key] = 1;
@@ -928,7 +928,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.6');
+  put('页面版本：v2.7');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
