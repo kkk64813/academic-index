@@ -6,12 +6,13 @@
      兜底 二级失败则把一级已取到的内容交回，至少可读
    只响应本机门户 127.0.0.1:8899 / localhost:8899。 */
 
-const BG = 'v2';
+const BG = 'v3';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
 const HAS_CONTENT = /\/question\/\d+|\/p\/\d+|SearchResult/i;
-const NEED_RENDER = /\/search(\?|$)/;
+// 检索页与首页推荐都由前端异步渲染，必须先在标签里渲染完再读 DOM
+const NEED_RENDER = /\/search(\?|$)|^https:\/\/www\.zhihu\.com\/?$/;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -59,9 +60,9 @@ async function tabRender(url) {
     tabId = tab && tab.id;
     if (!tabId) return fail('tab-create-failed');
 
-    // 轮询：不看 loading 状态，直接每 1.4 秒读一次 DOM，读到内容就收工（最多约 20 秒）
+    // 轮询：不看 loading 状态，直接每 1.4 秒读一次 DOM，读到内容就收工（最多约 26 秒）
     let shot = null;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 18; i++) {
       await sleep(i === 0 ? 1200 : 1400);
       if (!(await tabAlive(tabId))) return fail('tab-lost');
       let out;
