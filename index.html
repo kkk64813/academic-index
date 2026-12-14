@@ -148,7 +148,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.4
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.5
 </footer>
 
 <script>
@@ -199,6 +199,7 @@ function applyImages(el){
   if (imgMode === 'click'){
     art.querySelectorAll('img').forEach(function(img){
       if (img.getAttribute('data-lazy-src')) replaceImgWithPh(img);
+      else if (img.parentNode) img.parentNode.removeChild(img);
     });
   } else {
     art.querySelectorAll('.img-ph').forEach(function(ph){
@@ -206,6 +207,7 @@ function applyImages(el){
       var img = document.createElement('img');
       img.setAttribute('src', real);
       img.setAttribute('data-lazy-src', real);
+      img.setAttribute('referrerpolicy', 'no-referrer');
       ph.parentNode.replaceChild(img, ph);
     });
   }
@@ -277,29 +279,65 @@ function abs(u){
   return u;
 }
 
+function isPlaceholderImg(u){
+  if (!u) return true;
+  if (/^data:image\/(svg|gif|png)/i.test(u)) return true;
+  if (/placeholder|blank|loading|spinner/i.test(u)) return true;
+  return false;
+}
+// 按优先级从 img 各懒加载属性里挑出真实图片地址，跳过占位图
+function pickImgSrc(el){
+  var order = ['data-original','data-actualsrc','data-thumbnail','data-src','data-lazy-src','data-raw-src','src'];
+  for (var i = 0; i < order.length; i++){
+    var v = el.getAttribute(order[i]);
+    if (v && !isPlaceholderImg(v)) return v;
+  }
+  var ss = el.getAttribute('srcset');
+  if (ss){ var first = ss.split(',')[0].trim().split(/\s+/)[0]; if (first && !isPlaceholderImg(first)) return first; }
+  var src = el.getAttribute('src');
+  return isPlaceholderImg(src) ? '' : src;
+}
+
 function sanitize(html){
   var tpl = document.createElement('template');
   tpl.innerHTML = html || '';
-  tpl.content.querySelectorAll('script,style,iframe,noscript,link,meta,form,input,button').forEach(function(n){ n.remove(); });
+  tpl.content.querySelectorAll('script,style,iframe,link,meta,form,input,button').forEach(function(n){ n.remove(); });
+
+  // 知乎真图常藏在 <noscript> 内的 img 中：把 noscript 子节点上移后移除 noscript
+  tpl.content.querySelectorAll('noscript').forEach(function(ns){
+    var nodes = Array.prototype.slice.call(ns.childNodes);
+    if (!nodes.length && ns.innerHTML){
+      var frag = new DOMParser().parseFromString(ns.innerHTML, 'text/html').body;
+      nodes = Array.prototype.slice.call(frag.childNodes);
+    }
+    nodes.forEach(function(n){ if (ns.parentNode) ns.parentNode.insertBefore(n, ns); });
+    ns.remove();
+  });
+
   var walk = tpl.content.querySelectorAll('*');
   for (var i = 0; i < walk.length; i++){
     var el = walk[i];
+    // 先读出链接/图片的真实地址，再统一剥离属性
+    var href = el.tagName === 'A' ? el.getAttribute('href') : '';
+    var imgReal = el.tagName === 'IMG' ? pickImgSrc(el) : '';
+
     var attrs = Array.prototype.slice.call(el.attributes);
     for (var j = 0; j < attrs.length; j++){
       var n = attrs[j].name.toLowerCase();
       if (n === 'class' || n === 'id' || n.indexOf('on') === 0 || n.indexOf('data-') === 0) el.removeAttribute(attrs[j].name);
     }
     if (el.tagName === 'A'){
-      el.setAttribute('href', abs(el.getAttribute('href') || ''));
+      el.setAttribute('href', abs(href || ''));
       el.setAttribute('target', '_blank');
       el.setAttribute('rel', 'noopener noreferrer');
     }
     if (el.tagName === 'IMG'){
-      var s = el.getAttribute('data-original') || el.getAttribute('data-actualsrc') || el.getAttribute('src') || '';
-      s = abs(s);
-      if (/^(https?:|data:)/.test(s)){ el.setAttribute('src', s); el.setAttribute('data-lazy-src', s); } else el.removeAttribute('src');
-      el.removeAttribute('data-original');
-      el.removeAttribute('data-actualsrc');
+      var s = abs(imgReal);
+      if (/^(https?:|data:)/.test(s)){
+        el.setAttribute('src', s);
+        el.setAttribute('data-lazy-src', s);
+        el.setAttribute('referrerpolicy', 'no-referrer');
+      } else el.removeAttribute('src');
       el.removeAttribute('srcset');
     }
   }
@@ -680,6 +718,7 @@ function renderReader(data, url, el){
       img.className = 'lazy-img';
       img.setAttribute('src', real);
       img.setAttribute('data-lazy-src', real);
+      img.setAttribute('referrerpolicy', 'no-referrer');
       ph.parentNode.replaceChild(img, ph);
       return;
     }
@@ -823,7 +862,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.4');
+  put('页面版本：v2.5');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
