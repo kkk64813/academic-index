@@ -67,6 +67,8 @@
   .rt ul,.rt ol{margin:0 0 1.05em;padding-left:1.6em}
   .rt blockquote{margin:1.1em 0;padding-left:1.1em;border-left:2px solid var(--rule);color:#3c4146}
   .rt img{max-width:100%;height:auto;border:1px solid var(--rule)}
+  .record.noimg img{display:none}
+  .record.noimg figure{margin:.6em 0}
   .rt pre{background:var(--paper-2);border:1px solid var(--rule);padding:13px 15px;overflow:auto;
     font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;line-height:1.6}
   .rt code{font-family:"SF Mono",Consolas,"Courier New",monospace;font-size:13px;background:var(--paper-2);padding:.1em .3em}
@@ -139,7 +141,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.1
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.2
 </footer>
 
 <script>
@@ -153,6 +155,18 @@
 var SITE = 'https://www.zhihu.com';
 var MAX_ANSWERS = 6;
 var IS_LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+
+var IMG_KEY = 'academic-img-mode';
+var imgOn = (function(){ try { return localStorage.getItem(IMG_KEY) !== 'off'; } catch(e){ return true; } })();
+function setImgMode(on){
+  imgOn = on;
+  try { localStorage.setItem(IMG_KEY, on ? 'on' : 'off'); } catch(e){}
+}
+function applyImgMode(el){
+  if (!el) return;
+  var art = el.querySelector('article.record');
+  if (art) art.classList.toggle('noimg', !imgOn);
+}
 
 function fetchJSON(url){
   return fetch(url, { cache: 'no-store' }).then(function(r){
@@ -329,25 +343,28 @@ function parseQuestion(html){
   var detailEl = doc.querySelector('.QuestionHeader-detail, .QuestionRichText');
   var detail = detailEl ? detailEl.textContent : '';
   var answers = [];
+  var seen = {};
 
-  var items = doc.querySelectorAll('.AnswerItem, .List-item');
+  function pushAnswer(author, time, rt){
+    var text = (rt.textContent || '').replace(/\s+/g, ' ').trim();
+    var key = text.length + '|' + text.slice(0, 80);
+    if (!text || seen[key]) return;
+    seen[key] = 1;
+    answers.push({ author: clean(author), time: clean(time), html: sanitize(rt.innerHTML) });
+  }
+
+  var items = doc.querySelectorAll('.List-item, .AnswerItem');
   Array.prototype.forEach.call(items, function(item){
     var rt = item.querySelector('.RichText');
     if (!rt) return;
     var authorEl = item.querySelector('.AuthorInfo-name a, .AuthorInfo-name, .UserLink-link');
     var timeEl = item.querySelector('.ContentItem-time');
-    answers.push({
-      author: clean(authorEl ? authorEl.textContent : ''),
-      time: clean(timeEl ? timeEl.textContent : ''),
-      html: sanitize(rt.innerHTML)
-    });
+    pushAnswer(authorEl ? authorEl.textContent : '', timeEl ? timeEl.textContent : '', rt);
   });
 
   if (!answers.length){
     var rts = doc.querySelectorAll('.RichText');
-    Array.prototype.forEach.call(rts, function(rt){
-      answers.push({ author:'', time:'', html: sanitize(rt.innerHTML) });
-    });
+    Array.prototype.forEach.call(rts, function(rt){ pushAnswer('', '', rt); });
   }
   return { title: clean(title), detail: clean(detail).slice(0, 600), answers: answers.slice(0, MAX_ANSWERS) };
 }
@@ -545,23 +562,31 @@ function renderRecord(kind, id){
 
 function renderReader(data, url, el){
   el = el || root;
+  var seenHtml = {}, answers = [];
+  (data.answers || []).forEach(function(a){
+    var k = (a.html || '').length + '|' + (a.html || '').slice(0, 100);
+    if (seenHtml[k]) return;
+    seenHtml[k] = 1; answers.push(a);
+  });
+
   var html = '<div class="crumbs"><a href="#/">索引</a> › ' +
     (url.indexOf('/p/') > -1 ? '专栏文献' : '问答条目') + '</div>' +
-    '<article class="record"><h1>' + esc(data.title || '未命名条目') + '</h1>' +
+    '<article class="record' + (imgOn ? '' : ' noimg') + '"><h1>' + esc(data.title || '未命名条目') + '</h1>' +
     '<div class="meta">条目编号 ' + esc(url.split('/').pop()) + ' · 原站署名保留 · ' +
       '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看原始记录</a></div>';
   if (data.detail) html += '<p class="lead">' + esc(data.detail) + '</p>';
 
-  data.answers.forEach(function(a, i){
+  answers.forEach(function(a, i){
     html += '<section class="answer"><div class="answer-head">' +
-      (data.answers.length > 1 ? ('答复 ' + (i + 1) + ' / ' + data.answers.length) : '正文') +
+      (answers.length > 1 ? ('答复 ' + (i + 1) + ' / ' + answers.length) : '正文') +
       (a.author ? (' · ' + esc(a.author)) : '') + (a.time ? (' · ' + esc(a.time)) : '') + '</div>';
     html += '<div class="rt">' + a.html + '</div></section>';
   });
 
   html += '</article>' +
     '<div class="searchbar" style="margin-top:40px"><input id="q2" placeholder="继续检索馆藏" autocomplete="off">' +
-    '<button id="go2">检 索</button></div>';
+    '<button id="go2">检 索</button>' +
+    '<button class="btn" id="imgToggle" type="button" style="margin-top:0">' + (imgOn ? '无图模式' : '有图模式') + '</button></div>';
   el.innerHTML = html;
 
   var q = el.querySelector('#q2');
@@ -569,6 +594,12 @@ function renderReader(data, url, el){
     var v = q.value.trim(); if (v) go('#/search?q=' + encodeURIComponent(v));
   });
   q.addEventListener('keydown', function(e){ if (e.key === 'Enter') { var v = q.value.trim(); if (v) go('#/search?q=' + encodeURIComponent(v)); } });
+  var imgBtn = el.querySelector('#imgToggle');
+  imgBtn.addEventListener('click', function(){
+    setImgMode(!imgOn);
+    applyImgMode(el);
+    imgBtn.textContent = imgOn ? '无图模式' : '有图模式';
+  });
   setTitle((data.title || '条目') + ' · 学术资料索引');
 }
 
@@ -694,7 +725,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.1');
+  put('页面版本：v2.2');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
