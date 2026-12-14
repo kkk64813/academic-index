@@ -6,11 +6,13 @@
      兜底 二级失败则把一级已取到的内容交回，至少可读
    只响应本机门户 127.0.0.1:8899 / localhost:8899。 */
 
-const BG = 'v3';
+const BG = 'v4';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
 const HAS_CONTENT = /\/question\/\d+|\/p\/\d+|SearchResult/i;
+// 渲染态就绪判定：必须出现真实条目链接或卡片容器，而不是空壳里的数字 ID
+const RENDER_READY = /\/question\/\d+\/answer\/\d+|\/p\/\d+|SearchResult-Card|ContentItem-title|TopstoryItem/;
 // 检索页与首页推荐都由前端异步渲染，必须先在标签里渲染完再读 DOM
 const NEED_RENDER = /\/search(\?|$)|^https:\/\/www\.zhihu\.com\/?$/;
 
@@ -81,7 +83,7 @@ async function tabRender(url) {
         throw e;
       }
       shot = out && out[0] && out[0].result;
-      if (shot && !shot.challenge && shot.title && HAS_CONTENT.test(shot.html)) {
+      if (shot && !shot.challenge && shot.title && RENDER_READY.test(shot.html)) {
         return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0 };
       }
     }

@@ -84,6 +84,8 @@
   .btn:hover{background:var(--ink);color:var(--paper);border-bottom-color:var(--ink)}
   footer.site{margin-top:52px;padding-top:16px;border-top:1px solid var(--rule);
     font-family:"Helvetica Neue",Arial,sans-serif;font-size:11.5px;letter-spacing:.1em;color:var(--muted)}
+  .diag{margin:12px 0 0;padding:12px 14px;background:var(--paper-2);border:1px solid var(--rule);
+    font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#3a3a36;white-space:pre-wrap;overflow-wrap:anywhere}
   /* 窄屏防溢出 */
   body,p,li,td,th,.notice,.rt{overflow-wrap:anywhere;word-break:break-word}
   code,.notice code{word-break:break-all}
@@ -102,7 +104,7 @@
 <main id="view"></main>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 本机门户 v1.6 &nbsp;|&nbsp; 本页仅在本机运行
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 本机门户 v1.7 &nbsp;|&nbsp; 本页仅在本机运行
 </footer>
 
 <script>
@@ -404,6 +406,22 @@ function loadFeed(){
   });
 }
 
+function diagDump(html){
+  if (!html) return '无返回内容';
+  var doc = new DOMParser().parseFromString(html, 'text/html');
+  var qa = Array.prototype.slice.call(doc.querySelectorAll('a[href*="/question/"]'));
+  var pa = Array.prototype.slice.call(doc.querySelectorAll('a[href*="/p/"]'));
+  var real = qa.filter(function(a){ return /\/question\/\d+\/answer\/\d+/.test(a.getAttribute('href') || ''); });
+  function sample(a){ return (a.getAttribute('href') || '') + ' | ' + clean(a.textContent).slice(0, 40); }
+  var classes = ['.TopstoryItem', '.ContentItem', '.Card', '.List-item', '.SearchResult-Card'];
+  var counts = classes.map(function(c){ return c + '=' + doc.querySelectorAll(c).length; }).join('  ');
+  var lines = ['len=' + html.length, counts,
+    'question链接=' + qa.length + ' 其中答案条目=' + real.length + ' 专栏链接=' + pa.length];
+  var s = real.concat(pa).slice(0, 6).map(sample);
+  lines.push(s.length ? ('样本：' + s.join('；')) : '样本：无编号条目链接');
+  return lines.join('\n');
+}
+
 function renderFeedFail(r, extra){
   var msg = extra || '';
   if (r.status === 403) msg = '首页被站点人机校验拦截。请在本机 Chrome 打开一次原站完成校验后重试。';
@@ -413,6 +431,7 @@ function renderFeedFail(r, extra){
   msg += '　回执：' + esc(JSON.stringify({ ok: r.ok, status: r.status, error: r.error || '', bg: r.bg || '', ms: r.ms || 0 }));
   view.innerHTML = '<div class="crumbs"><a href="#/">索引</a> › 推荐条目</div>' +
     '<div class="notice"><h3>无法调阅推荐条目</h3><p>' + msg + '</p>' +
+    '<pre class="diag">' + esc(diagDump(r.text)) + '</pre>' +
     '<button class="btn" onclick="loadFeed()">重新调阅</button>' +
     '<button class="btn" onclick="location.hash=\'#/diag\'">通道自检</button></div>';
 }
@@ -487,7 +506,7 @@ function renderDiag(){
     var el = document.getElementById('dglog');
     if (el) el.textContent = log.join('\n');
   }
-  put('页面版本：v1.6');
+  put('页面版本：v1.7');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [

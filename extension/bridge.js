@@ -28,7 +28,9 @@
             ok: !!(res && res.ok),
             status: (res && typeof res.status === 'number') ? res.status : -1,
             text: (res && res.text) || '',
-            error: lastErr || (res && res.error) || (res ? '' : 'no-response')
+            error: lastErr || (res && res.error) || (res ? '' : 'no-response'),
+            bg: (res && res.bg) || '',
+            ms: (res && typeof res.ms === 'number') ? res.ms : 0
           }, '*');
         });
       } catch (e) {
