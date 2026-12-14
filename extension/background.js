@@ -8,7 +8,7 @@
    v5：就绪判定改为在页面内统计真实条目（答案锚点 / 干净专栏锚点），
        空壳 SSR 里带 ResourceType/bidId 的占位链接不再算就绪；拉长渲染等待。 */
 
-const BG = 'v7';
+const BG = 'v8';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
@@ -35,6 +35,23 @@ async function directFetch(url) {
 
 async function tabAlive(tabId) {
   try { const t = await chrome.tabs.get(tabId); return !!t; } catch (e) { return false; }
+}
+
+// 常驻复用的取数标签：首次创建后一直保留，后续取数直接在该标签内导航，
+// 不再每次新建、用完即删；标签被手动关闭后下次自动重建。
+let reuseTabId = null;
+
+async function acquireTab(url, foreground) {
+  if (reuseTabId != null && await tabAlive(reuseTabId)) {
+    await chrome.tabs.update(reuseTabId, { url, active: !!foreground });
+    return reuseTabId;
+  }
+  let winId;
+  try { const w = await chrome.windows.getLastFocus(); winId = w && w.id; } catch (e) {}
+  const props = winId ? { url, active: !!foreground, windowId: winId } : { url, active: !!foreground };
+  const tab = await chrome.tabs.create(props);
+  reuseTabId = tab && tab.id;
+  return reuseTabId;
 }
 
 // 在被渲染页面内统计真实条目：答案锚点 /question/<qid>/answer/<aid>，
@@ -90,12 +107,7 @@ async function tabRender(url, foreground) {
   const t0 = Date.now();
   let tabId = null;
   try {
-    let winId;
-    try { const w = await chrome.windows.getLastFocus(); winId = w && w.id; } catch (e) {}
-
-    const createProps = winId ? { url, active: !!foreground, windowId: winId } : { url, active: !!foreground };
-    const tab = await chrome.tabs.create(createProps);
-    tabId = tab && tab.id;
+    tabId = await acquireTab(url, foreground);
     if (!tabId) return fail('tab-create-failed');
 
     // 轮询：首等 2000ms 等首屏 hydration，之后每 1600ms 读一次 DOM；
@@ -104,12 +116,12 @@ async function tabRender(url, foreground) {
     const MAX_ROUNDS = foreground ? 20 : 16;
     for (let i = 0; i < MAX_ROUNDS; i++) {
       await sleep(i === 0 ? 2000 : 1600);
-      if (!(await tabAlive(tabId))) return fail('tab-lost');
+      if (!(await tabAlive(tabId))) { reuseTabId = null; return fail('tab-lost'); }
       let out;
       try {
         out = await chrome.scripting.executeScript({ target: { tabId }, func: probeFunc });
       } catch (e) {
-        if (/No tab|closed|不存在/i.test(String(e && e.message))) return fail('tab-lost');
+        if (/No tab|closed|不存在/i.test(String(e && e.message))) { reuseTabId = null; return fail('tab-lost'); }
         throw e;
       }
       shot = out && out[0] && out[0].result;
@@ -128,9 +140,8 @@ async function tabRender(url, foreground) {
     return fail('render-no-content' + tag, 200, shot.html, stats);
   } catch (e) {
     return fail('render:' + (e && e.message ? e.message : e));
-  } finally {
-    if (tabId != null) { try { chrome.tabs.remove(tabId); } catch (e) {} }
   }
+  // 常驻标签保留，不在此关闭；丢失登记由 acquireTab 下次重建时处理。
 }
 
 async function handle(url) {
