@@ -8,7 +8,7 @@
    v5：就绪判定改为在页面内统计真实条目（答案锚点 / 干净专栏锚点），
        空壳 SSR 里带 ResourceType/bidId 的占位链接不再算就绪；拉长渲染等待。 */
 
-const BG = 'v5';
+const BG = 'v6';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
@@ -37,10 +37,11 @@ async function tabAlive(tabId) {
 
 // 在被渲染页面内统计真实条目：答案锚点 /question/<qid>/answer/<aid>，
 // 干净专栏锚点 /p/<pid>（不带 ResourceType/bidId/planId 等占位参数）。
+// 同时带回卡片文本、内嵌首屏数据与登录标志，供门户诊断判断卡点。
 function probeFunc() {
   const links = Array.from(document.querySelectorAll('a[href]'));
   let ans = 0, art = 0;
-  const ansSample = [], artSample = [];
+  const ansSample = [], artSample = [], qAll = [];
   links.forEach((a) => {
     const h = a.getAttribute('href') || '';
     if (/\/question\/\d+\/answer\/\d+/.test(h)) {
@@ -50,33 +51,55 @@ function probeFunc() {
       art++;
       if (artSample.length < 3) artSample.push(h);
     }
+    if (/\/question\/\d+/.test(h) && qAll.length < 10) qAll.push(h);
   });
+  const cards = Array.from(document.querySelectorAll('.TopstoryItem, .ContentItem, .Card, .List-item'));
+  const cardTexts = cards.slice(0, 6).map((c) => (c.innerText || '').replace(/\s+/g, ' ').slice(0, 60));
+  const scripts = Array.from(document.querySelectorAll('script'));
+  const init = scripts.find((s) => /js-initialData|__INITIAL_STATE__|initialState|initial-data/i.test((s.id || '') + (s.textContent || '').slice(0, 60)));
+  const bodyText = (document.body.innerText || '').replace(/\s+/g, ' ');
   return {
     html: document.documentElement.outerHTML,
     title: document.title,
     ready: document.readyState,
     challenge: /zh-zse-ck/i.test(document.documentElement.outerHTML),
     ans, art,
-    cards: document.querySelectorAll('.TopstoryItem, .ContentItem, .Card, .List-item').length,
-    samples: ansSample.concat(artSample)
+    cards: cards.length,
+    samples: ansSample.concat(artSample),
+    qAll, cardTexts,
+    initLen: init ? (init.textContent || '').length : 0,
+    bodyTextLen: bodyText.length,
+    bodyHead: bodyText.slice(0, 160),
+    login: /扫码登录|立即登录|登录知乎|欢迎登录|手机号登录/.test(bodyText)
   };
 }
 
-async function tabRender(url) {
+function statsOf(shot, round, foreground) {
+  if (!shot) return null;
+  return {
+    ans: shot.ans, art: shot.art, cards: shot.cards, round,
+    foreground: !!foreground,
+    initLen: shot.initLen, bodyTextLen: shot.bodyTextLen, login: shot.login,
+    samples: shot.samples, qAll: shot.qAll, cardTexts: shot.cardTexts, bodyHead: shot.bodyHead
+  };
+}
+
+async function tabRender(url, foreground) {
   const t0 = Date.now();
   let tabId = null;
   try {
     let winId;
     try { const w = await chrome.windows.getLastFocus(); winId = w && w.id; } catch (e) {}
 
-    const tab = await chrome.tabs.create(winId ? { url, active: false, windowId: winId } : { url, active: false });
+    const createProps = winId ? { url, active: !!foreground, windowId: winId } : { url, active: !!foreground };
+    const tab = await chrome.tabs.create(createProps);
     tabId = tab && tab.id;
     if (!tabId) return fail('tab-create-failed');
 
     // 轮询：首等 2000ms 等首屏 hydration，之后每 1600ms 读一次 DOM；
     // 真实条目（答案 + 干净专栏）≥2 才收工，最多约 43 秒。
     let shot = null;
-    const MAX_ROUNDS = 26;
+    const MAX_ROUNDS = foreground ? 20 : 16;
     for (let i = 0; i < MAX_ROUNDS; i++) {
       await sleep(i === 0 ? 2000 : 1600);
       if (!(await tabAlive(tabId))) return fail('tab-lost');
@@ -89,14 +112,14 @@ async function tabRender(url) {
       }
       shot = out && out[0] && out[0].result;
       if (!shot) continue;
-      const stats = { ans: shot.ans, art: shot.art, cards: shot.cards, round: i + 1, samples: shot.samples };
+      const stats = statsOf(shot, i + 1, foreground);
       if (!shot.challenge && shot.title && (shot.ans + shot.art) >= 2) {
         return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0, stats };
       }
     }
 
     const tag = shot ? '[' + (shot.title || '') + '|' + (shot.ready || '') + ']' : '';
-    const stats = shot ? { ans: shot.ans, art: shot.art, cards: shot.cards, round: MAX_ROUNDS, samples: shot.samples } : null;
+    const stats = statsOf(shot, MAX_ROUNDS, foreground);
     if (!shot || !shot.html) return fail('render-empty' + tag, 0, '', stats);
     if (shot.challenge) return fail('render-challenge' + tag, 403, shot.html, stats);
     // 未检出真实条目：把最后一版 HTML 一并交回，门户诊断面板可看到空壳证据
@@ -120,12 +143,12 @@ async function handle(url) {
   }
 
   let last = null;
+  // 第一轮后台标签；若条目仍未渲染，第二轮改前台标签（排除后台标签被节流）。
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await tabRender(url);
+    const r = await tabRender(url, attempt === 1);
     if (r.ok) return r;
     last = r;
-    if (/tab-create-failed|tab-lost/.test(r.error) && attempt > 0) break;
-    if (/render-challenge|render-no-content/.test(r.error)) break;
+    if (/tab-create-failed|tab-lost|render-challenge/.test(r.error)) break;
     await sleep(300);
   }
 
