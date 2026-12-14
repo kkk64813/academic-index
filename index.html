@@ -154,7 +154,7 @@
 <button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
 
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.7
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.8
 </footer>
 
 <script>
@@ -353,7 +353,8 @@ function sanitize(html){
 }
 
 function stripStyles(doc){
-  doc.querySelectorAll('style,script,link,meta').forEach(function(n){ n.remove(); });
+  // 注意：不能删 <meta>——作者名等信息存在 meta[itemprop="name"]@content
+  doc.querySelectorAll('style,script,link').forEach(function(n){ n.remove(); });
   return doc;
 }
 
@@ -432,6 +433,7 @@ function parseQuestion(html){
   var detail = detailEl ? detailEl.textContent : '';
   var answers = [];
   var seen = {};
+  var debug = [];
 
   function pickAuthor(item){
     var m = item.querySelector('.AuthorInfo meta[itemprop="name"]');
@@ -464,6 +466,7 @@ function parseQuestion(html){
     var clone = cleanBody(rt);
     var text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
     var html = sanitize(clone.innerHTML);
+    debug.push({ textLen: text.length, htmlLen: (html || '').length, htmlHead: (html || '').slice(0, 120) });
     if (text.length < 3 && !/^<img/i.test(html.trim())) return;
     var key = text.length + '|' + text.slice(0, 80);
     if (seen[key]) return;
@@ -473,7 +476,10 @@ function parseQuestion(html){
 
   var items = doc.querySelectorAll('.List-item, .AnswerItem, .AnswerCard, .AnswerCard-inner');
   Array.prototype.forEach.call(items, function(item){
-    pushAnswer(pickAuthor(item), pickTime(item), pickBody(item));
+    var body = pickBody(item);
+    var bt = body ? (body.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    debug.push({ cls: (item.className || '').slice(0, 80), bodyCls: body ? (body.className || '').slice(0, 80) : null, len: bt.length, head: bt.slice(0, 40) });
+    pushAnswer(pickAuthor(item), pickTime(item), body);
   });
 
   if (!answers.length){
@@ -507,8 +513,10 @@ function parseQuestion(html){
     pushComment(pickCommentAuthor(c), timeEl ? timeEl.textContent : '', body);
   });
 
+  var initData = doc.querySelector('#js-initialData, script[id*="initialData"], script[id*="INITIAL"]');
   return { title: clean(title), detail: clean(detail).slice(0, 600),
-    answers: answers.slice(0, MAX_ANSWERS), comments: comments.slice(0, 50) };
+    answers: answers.slice(0, MAX_ANSWERS), comments: comments.slice(0, 50),
+    debug: { items: debug, initLen: initData ? (initData.textContent || '').length : 0, htmlLen: (html || '').length } };
 }
 
 function parseArticle(html){
@@ -701,6 +709,7 @@ function renderRecord(kind, id){
         '<button class="btn" onclick="location.reload()">重试</button></div>';
       return;
     }
+    window.__lastRaw = r;
     var data = kind === 'p' ? parseArticle(r.text) : parseQuestion(r.text);
     renderReader(data, url, el);
   });
@@ -715,6 +724,8 @@ function renderReader(data, url, el){
     seenHtml[k] = 1; answers.push(a);
   });
 
+  var readable = answers.filter(function(a){ return (a.html || '').trim(); });
+
   var html = '<div class="crumbs"><a href="#/">索引</a> › ' +
     (url.indexOf('/p/') > -1 ? '专栏文献' : '问答条目') + '</div>' +
     '<article class="record"><h1>' + esc(data.title || '未命名条目') + '</h1>' +
@@ -722,7 +733,12 @@ function renderReader(data, url, el){
       '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看原始记录</a></div>';
   if (data.detail) html += '<p class="lead">' + esc(data.detail) + '</p>';
 
-  answers.forEach(function(a, i){
+  if (!readable.length){
+    html += '<div class="notice"><h3>正文尚未捕获</h3><p>该条目正文由原站动态加载，本机通道这次未取到可阅读内容。请稍候点击重试，或在原始记录中查看。</p>' +
+      '<button class="btn" onclick="location.reload()">重新调阅</button></div>';
+  }
+
+  readable.forEach(function(a, i){
     var raw = String(a.html == null ? '' : a.html);
     var body = imgMode === 'click' ? stripImgSrc(raw) : raw;
     if (!body || !String(body).trim()){
@@ -731,7 +747,7 @@ function renderReader(data, url, el){
     var author = a.author || '';
     var time = a.time || '';
     html += '<section class="answer"><div class="answer-head">' +
-      (answers.length > 1 ? ('答复 ' + (i + 1) + ' / ' + answers.length) : '正文') +
+      (readable.length > 1 ? ('答复 ' + (i + 1) + ' / ' + readable.length) : '正文') +
       (author ? (' · ' + esc(author)) : '') + (time ? (' · ' + esc(time)) : '') + '</div>';
     html += '<div class="rt">' + body + '</div></section>';
   });
@@ -750,6 +766,17 @@ function renderReader(data, url, el){
     html += '</section>';
   }
 
+  if (IS_LOCAL && data.debug){
+    var emptyCount = answers.filter(function(a){ return !(a.html || '').trim(); }).length;
+    var rawStats = (window.__lastRaw && window.__lastRaw.stats) || null;
+    // 仅当确有正文空壳时才挂诊断面板；initLen 为本机清理 script 后的常态 0，不作为触发条件
+    if (emptyCount > 0){
+      html += '<section class="comments"><p class="section-title">本机诊断</p>' +
+        '<pre style="white-space:pre-wrap;font-size:12px">' + esc(JSON.stringify({ debug: data.debug, stats: rawStats, bg: (window.__lastRaw && window.__lastRaw.bg) || '' }, null, 1)) + '</pre>' +
+        '<button class="btn" id="dbgDump" type="button">导出原始 HTML</button></section>';
+    }
+  }
+
   html += '</article>' +
     '<div class="searchbar" style="margin-top:40px"><input id="q2" placeholder="继续检索馆藏" autocomplete="off">' +
     '<button id="go2">检 索</button>' +
@@ -758,6 +785,15 @@ function renderReader(data, url, el){
 
   var art = el.querySelector('article.record');
   applyImages(el);
+
+  var dbgBtn = el.querySelector('#dbgDump');
+  if (dbgBtn) dbgBtn.addEventListener('click', function(){
+    var raw = (window.__lastRaw && window.__lastRaw.text) || '';
+    var blob = new Blob([raw], { type: 'text/html;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'zhihu-raw.html'; a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+  });
 
   // 单图点击委托：占位 -> 加载；已加载 -> 取消回占位
   art.addEventListener('click', function(e){
@@ -928,7 +964,7 @@ function renderDiag(){
     var dg = el.querySelector('#dglog');
     if (dg) dg.textContent = log.join('\n');
   }
-  put('页面版本：v2.7');
+  put('页面版本：v2.8');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [

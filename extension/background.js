@@ -8,7 +8,7 @@
    v5：就绪判定改为在页面内统计真实条目（答案锚点 / 干净专栏锚点），
        空壳 SSR 里带 ResourceType/bidId 的占位链接不再算就绪；拉长渲染等待。 */
 
-const BG = 'v9';
+const BG = 'v10';
 const SENDER_OK = /^(http:\/\/(127\.0\.0\.1|localhost):8899|https:\/\/kkk64813\.github\.io)(\/|$)/;
 const URL_OK = /^https:\/\/([\w-]+\.)*zhihu\.com\//;
 const CHALLENGE = /zh-zse-ck/i;
@@ -22,6 +22,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function fail(error, status, text, stats) {
   return { ok: false, status: status || 0, text: text || '', error: String(error), bg: BG, stats: stats || null };
+}
+
+// 一级直连 SSR 是否已带可阅读正文（而非仅作者栏/标题/按钮的空骨架）
+function directHasBody(text) {
+  if (!text) return false;
+  if (/<p[^>]*data-pid=/.test(text)) return true;
+  if (/RichContent-inner[\s\S]{0,800}<p[\s>]/.test(text)) return true;
+  if (/Post-RichText[\s\S]{0,800}<p[\s>]/.test(text)) return true;
+  return false;
 }
 
 async function directFetch(url) {
@@ -78,6 +87,16 @@ function probeFunc() {
   const bodies = document.querySelectorAll('.RichContent-inner .RichText, .RichContent-inner, .RichText, .Post-RichText');
   let bodyTextLen = 0;
   bodies.forEach((b) => { bodyTextLen += (b.innerText || '').length; });
+  // 逐条统计“含实质正文（≥20 字）”的富文本卡片：避免作者名/赞同数/按钮文本凑够总字数就误判就绪
+  const richTexts = document.querySelectorAll('.RichContent-inner .RichText, .RichContent-inner, .Post-RichText');
+  let ansBody = 0, ansBodyChars = 0;
+  richTexts.forEach((rt) => {
+    const t = (rt.innerText || '').replace(/\s+/g, ' ').trim();
+    if (t.length >= 20) ansBody++;
+    ansBodyChars += t.length;
+  });
+  const path = location.pathname || '';
+  const kind = /^\/question\//.test(path) ? 'q' : (/^\/p\//.test(path) ? 'p' : 'list');
   const scripts = Array.from(document.querySelectorAll('script'));
   const init = scripts.find((s) => /js-initialData|__INITIAL_STATE__|initialState|initial-data/i.test((s.id || '') + (s.textContent || '').slice(0, 60)));
   const bodyText = (document.body.innerText || '').replace(/\s+/g, ' ');
@@ -86,7 +105,7 @@ function probeFunc() {
     title: document.title,
     ready: document.readyState,
     challenge: /zh-zse-ck/i.test(document.documentElement.outerHTML),
-    ans, art,
+    ans, art, kind, ansBody, ansBodyChars,
     cards: cards.length,
     samples: ansSample.concat(artSample),
     qAll, cardTexts,
@@ -101,7 +120,7 @@ function probeFunc() {
 function statsOf(shot, round, foreground) {
   if (!shot) return null;
   return {
-    ans: shot.ans, art: shot.art, cards: shot.cards, round,
+    ans: shot.ans, art: shot.art, cards: shot.cards, round, kind: shot.kind, ansBody: shot.ansBody, ansBodyChars: shot.ansBodyChars,
     foreground: !!foreground,
     initLen: shot.initLen, bodyTextLen: shot.bodyTextLen, bodyInnerLen: shot.bodyInnerLen, login: shot.login,
     samples: shot.samples, qAll: shot.qAll, cardTexts: shot.cardTexts, bodyHead: shot.bodyHead
@@ -134,7 +153,16 @@ async function tabRender(url, foreground) {
       const stats = statsOf(shot, i + 1, foreground);
       const hasEntry = (shot.ans + shot.art) >= 2 || shot.ans >= 1;
       const hasBody = (shot.bodyInnerLen || 0) >= 30;
-      if (!shot.challenge && shot.title && hasEntry && hasBody) {
+      let ready;
+      if (shot.kind === 'q') {
+        // 问答页：必须至少一条答案卡片已注入实质正文，作者栏/时间/按钮不算就绪
+        ready = shot.ans >= 1 && (shot.ansBody || 0) >= 1;
+      } else if (shot.kind === 'p') {
+        ready = hasBody;
+      } else {
+        ready = hasEntry && hasBody;
+      }
+      if (!shot.challenge && shot.title && ready) {
         return { ok: true, status: 200, text: shot.html, bg: BG, ms: Date.now() - t0, stats };
       }
     }
@@ -169,8 +197,8 @@ async function handle(url) {
     await sleep(300);
   }
 
-  // 兜底：把一级取到的内容交回（可能不完整，但可读）
-  if (direct && direct.text && !CHALLENGE.test(direct.text)) {
+  // 兜底：仅当一级 SSR 已带可阅读正文才交回；骨架不回传，避免门户列出空答复头
+  if (direct && direct.text && !CHALLENGE.test(direct.text) && directHasBody(direct.text)) {
     direct.ms = Date.now() - t0;
     return direct;
   }
@@ -208,6 +236,15 @@ function onDirty(msg, sender) {
   }, 600);
 }
 
+async function dumpDebug(url, r) {
+  try {
+    await fetch('http://127.0.0.1:8899/api/debug-dump', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url, stats: r && r.stats, html: (r && r.text) || '' })
+    });
+  } catch (e) { /* 线上/无本机服务时静默 */ }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
 
@@ -221,7 +258,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!URL_OK.test(msg.url || '')) { sendResponse(fail('url-not-allowed: ' + msg.url)); return true; }
 
   handle(msg.url)
-    .then(sendResponse)
+    .then((r) => { dumpDebug(msg.url, r); sendResponse(r); })
     .catch((e) => sendResponse(fail('handler:' + (e && e.message ? e.message : e))));
 
   return true; // 异步回复
