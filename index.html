@@ -80,6 +80,13 @@
   .topnav a{color:var(--muted);border-bottom:0;padding-bottom:3px}
   .topnav a.cur{color:var(--ink);border-bottom:1px solid var(--ink)}
   .only-local{display:none}
+  /* ---------- 悬浮切换钮（仅本机） ---------- */
+  .fab{position:fixed;right:22px;bottom:22px;z-index:50;width:46px;height:46px;border-radius:50%;
+    background:#fff;border:1px solid var(--rule);color:var(--muted);cursor:pointer;
+    font-family:"Helvetica Neue",Arial,"PingFang SC",sans-serif;font-size:11px;letter-spacing:.06em;
+    box-shadow:0 1px 5px rgba(0,0,0,.14);opacity:.55;transition:opacity .15s,background .15s,color .15s}
+  .fab:hover{opacity:1;color:var(--ink)}
+  .fab.on{background:var(--ink);color:var(--paper);border-color:var(--ink);opacity:.92}
   /* ---------- 周报条目 ---------- */
   .rep-block{margin-top:30px}
   .rep-block h2{font-family:"Helvetica Neue",Arial,"PingFang SC",sans-serif;font-size:12px;
@@ -129,8 +136,10 @@
 
 <main id="view"></main>
 
+<button id="fab" class="fab only-local" type="button" title="在检索与周度记录间切换（Esc）">记录</button>
+
 <footer class="site">
-  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v1.9
+  COLLECTIONS · RETRIEVAL · CITATION &nbsp;|&nbsp; 馆藏阅览 v2.0
 </footer>
 
 <script>
@@ -653,7 +662,7 @@ function renderDiag(){
     var el = document.getElementById('dglog');
     if (el) el.textContent = log.join('\n');
   }
-  put('页面版本：v1.9');
+  put('页面版本：v2.0');
   put('桥接：' + (connected ? '在线' : '未注入（扩展未加载，或页面未刷新）'));
   if (!connected) return;
   var steps = [
@@ -679,6 +688,50 @@ function renderDiag(){
   })();
 }
 
+/* ---------- 伪装切换：悬浮钮 + 快捷键 + 闲置自动跳转（仅本机） ---------- */
+var IDLE_MS = 30000;
+var fab = document.getElementById('fab');
+var lastRoute = '#/';
+
+function reportsHash(){ return /^#\/reports(\/|$)/.test(location.hash); }
+function currentBase(){ return location.hash || '#/'; }
+
+function syncFab(){
+  if (!fab) return;
+  var inRep = reportsHash();
+  fab.classList.toggle('on', inRep);
+  fab.textContent = inRep ? '返回' : '记录';
+}
+
+function enterReports(){
+  if (!reportsHash()) lastRoute = currentBase();
+  go('#/reports');
+}
+function exitReports(){ go(/^#\//.test(lastRoute) ? lastRoute : '#/'); }
+function toggleReports(){ if (reportsHash()) exitReports(); else enterReports(); }
+
+if (fab){
+  fab.addEventListener('click', toggleReports);
+}
+document.addEventListener('keydown', function(e){
+  if (!IS_LOCAL || e.key !== 'Escape') return;
+  var t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  toggleReports();
+});
+
+var idleTimer = null;
+function resetIdle(){
+  if (!IS_LOCAL) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(function(){
+    if (IS_LOCAL && !reportsHash()) enterReports();
+  }, IDLE_MS);
+}
+['mousemove','mousedown','keydown','wheel','touchstart'].forEach(function(ev){
+  window.addEventListener(ev, resetIdle, { passive: true });
+});
+
 /* ---------- 路由 ---------- */
 function markNav(active){
   var links = document.querySelectorAll('#topnav a');
@@ -692,8 +745,12 @@ function route(){
   if (!IS_LOCAL) {
     document.querySelectorAll('.only-local').forEach(function(n){ n.style.display = 'none'; });
   } else {
-    document.querySelectorAll('.only-local').forEach(function(n){ n.style.display = ''; });
+    document.querySelectorAll('.only-local').forEach(function(n){
+      n.style.display = n.tagName === 'BUTTON' ? 'inline-flex' : 'inline';
+    });
   }
+  syncFab();
+  resetIdle();
   if (h === '/' || h === ''){ document.title = '学术资料索引 · Academic Index';
     markNav('search');
     if (!connected) renderHome(installHint()); else renderHome('');
